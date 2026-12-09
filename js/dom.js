@@ -3,6 +3,7 @@
 import { icon } from "./icons.js";
 import { iconSVG } from "./pixel-icons.js";
 import { OMARCHY_ICON_SVG } from "./omarchy-assets.js";
+import { drawnWebIcon } from "./catalog.js";
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -46,22 +47,46 @@ const KNOWN_ICONS = {
   "mail.google.com": G + "gmail_2020q4_48dp.png", "calendar.google.com": G + "calendar_2020q4_48dp.png", "keep.google.com": G + "keep_2020q4_48dp.png",
   "meet.google.com": G + "meet_2020q4_48dp.png", "drive.google.com": G + "drive_2020q4_48dp.png", "messages.google.com": G + "messages_48dp.png",
 };
-const iconFound = new Map(); // host -> the icon address that worked, so a missing favicon isn't asked for again
+const SHARP = 64; // px: an icon at least this big stays sharp on a phone's home screen; smaller ones are kept only if nothing better turns up
+const iconFound = new Map(); // host -> the sharpest icon address found, so the search isn't repeated
+let webIcons = "themed";
+/** "themed": Google's apps (and YouTube) use the icons drawn in Omarchy's style; "original": every site's own icon. */
+export function setWebIcons(style) { webIcons = style === "original" ? "original" : "themed"; }
 
-/** A web app's own icon (never theme-colored): the site's favicon, else a known product icon or DuckDuckGo's copy, else its initial. */
+/** A web app's icon: one drawn in Omarchy's style for Google's apps (unless the user picked "original"), else the
+ *  site's own icon, never theme-colored: its big home-screen icon, Google's 128 px copy, its favicon or DuckDuckGo's
+ *  copy, whichever is first sharp enough (else the biggest), else its initial. */
 export function siteIcon(app, cls = "app-ic") {
+  const drawn = webIcons === "themed" ? drawnWebIcon(app.url) : "";
+  if (drawn) return appIcon(drawn, cls + " drawn-ic");
   const wrap = h("span", { class: cls + " site-ic" }, h("span", { class: "site-letter", text: (app.name || "?").slice(0, 1).toUpperCase() }));
   let u;
   try { u = new URL(app.url); } catch { return wrap; }
-  const tries = iconFound.has(u.hostname) ? [iconFound.get(u.hostname)]
-    : [KNOWN_ICONS[u.hostname], `${u.origin}/favicon.ico`, `https://icons.duckduckgo.com/ip3/${u.hostname}.ico`].filter(Boolean);
-  const img = h("img", { alt: "", draggable: "false", referrerpolicy: "no-referrer", loading: "lazy" });
-  let i = 0;
-  const next = () => { if (i < tries.length) img.src = tries[i++]; else img.remove(); };
+  const host = u.hostname;
+  const tries = iconFound.has(host) ? [iconFound.get(host)]
+    : [`${u.origin}/apple-touch-icon.png`, KNOWN_ICONS[host] ? KNOWN_ICONS[host].replace("_48dp", "_96dp") : "", KNOWN_ICONS[host],
+      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`, `${u.origin}/favicon.ico`, `https://icons.duckduckgo.com/ip3/${host}.ico`].filter(Boolean);
+  const img = h("img", { alt: "", draggable: "false", referrerpolicy: "no-referrer", loading: "lazy", decoding: "async" });
+  let i = 0, best = null; // best: [src, width] of the biggest small icon seen
+  const show = (src) => {
+    if (img.src !== src) img.src = src;
+    wrap.classList.add("has-img");
+    wrap.classList.toggle("full", src.endsWith("/apple-touch-icon.png")); // made to fill a home-screen tile, edge to edge
+    iconFound.set(host, src);
+  };
+  const next = () => {
+    if (i < tries.length) img.src = tries[i++];
+    else if (best) show(best[0]);
+    else img.remove();
+  };
   img.addEventListener("load", () => {
-    if (img.naturalWidth > 1) { wrap.classList.add("has-img"); iconFound.set(u.hostname, img.src); } else next();
+    const w = img.naturalWidth;
+    if (wrap.classList.contains("has-img")) return;
+    if (w >= SHARP || (w > 1 && iconFound.get(host) === img.src)) return show(img.src);
+    if (w > 1 && (!best || w > best[1])) best = [img.src, w];
+    next();
   });
-  img.addEventListener("error", next);
+  img.addEventListener("error", () => { if (!wrap.classList.contains("has-img")) next(); });
   wrap.append(img);
   next();
   return wrap;

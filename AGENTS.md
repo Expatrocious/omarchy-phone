@@ -7,7 +7,7 @@ This repo is a no-build, dependency-free web app (ES modules). Keep it that way:
 ```bash
 python3 -m http.server 8000     # open http://localhost:8000 at a phone-sized viewport (390x844)
 node --test tests/              # must pass before every commit
-node tools/e2e.mjs              # headless Chromium at 375x553, 375x667, 390x844, 430x932, then offline and a staged update; must pass too
+node tools/e2e.mjs              # headless Chromium at 375x553, 375x667, 390x844, 430x932, an iPhone Air home-screen app, then offline and a staged update; must pass too
 node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # screenshots for a look
 ```
 
@@ -24,7 +24,7 @@ node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # sc
 - Read config through `shell.config` every time (it's a live getter); don't keep a copy.
 - Colors only through the theme variables (`--bg --bg-dark --bg-darker --bg-light --fg --fg-dim --fg-light --fg-bright --muted --sel --accent --on-accent --red --orange --yellow --green --cyan --blue --magenta --brown`), so all 23 themes work, including the light ones (Catppuccin Latte, Flexoki Light). Canvas code reads them with `cssVar()` and redraws on `shell.onTheme()`.
 - Look: square corners by default (`--radius`), `--border` wide lines, titled boxes (`box(title, cls, ...kids)`), JetBrains Mono, lowercase labels. Reuse `.btn`, `.chip`, `.icon-btn`, `.field`, `.row`, `.box`.
-- Omarchy's assets are MIT (see NOTICE.md): keep the credits and the "unofficial, not affiliated" line. Don't use Omarchy's brand or character artwork beyond what's listed there, and never theme-recolor a third-party web app's icon.
+- Omarchy's assets are MIT (see NOTICE.md): keep the credits and the "unofficial, not affiliated" line. Don't use Omarchy's brand or character artwork beyond what's listed there. Third-party web apps keep their own icon, never theme-recolored, except the ones with a drawn icon: Google's apps and YouTube (`drawnWebIcon` in `catalog.js`, `g-*` icons in both styles, generic shapes, never Google's logos), which the user can switch back to the originals (`webIcons`).
 - Games are genres (snake, minefield, brick wall), never copies of a named game's look, levels or characters.
 - Bump `VERSION` in `sw.js` and list new files in it when you ship. Installed phones reload into the new version within seconds of opening the app (`watchUpdates` in `main.js`); the service worker only runs over https, or on localhost with `?sw`.
 
@@ -46,3 +46,10 @@ Add a function to `BUILTIN` in `js/widgets.js` that fills the element and return
 `openApp(id, opts)`, `openWeb(url)`, `toast(text)`, `notify(title, body, {app, sound})`, `sfx(kind)`, `vibrate(ms)`, `weather.{cached,get,listen,setPlace}`, `timer.{start,stop,left}`,
 `lock()`, `reboot()`, `reset()`, `close()`, `visible()`, `homeVisible()`, `menu()`, `screensaver()`, `editHome()`, `widgetSheet()`, `placeOnHome(item)`,
 `hasPin()`, `clearPin()`, `pinSetup(done)`, `dial(number)`, `text(number, body)`, `device()`, `uptime()`, `battery()`, `batteryInfo()`, `running()`, `termContext(cols, history)`.
+
+## Screens and devices
+
+- An iPhone home-screen app (`navigator.standalone`) is laid out one status bar short of the screen by WebKit; `fitScreen()` in `main.js` sizes `#phone` to the whole screen there (`.ios-app`, `--app-h`). Phones with their own home bar (`sys-home`, a bottom safe area) get a home button in the nav instead of a second pill. The e2e "iphone" step emulates all of this (short layout, 420x912 screen, 68/34 safe areas, standalone).
+- The model name comes from `js/device.js`: iPhones by screen size (`IPHONE_SCREENS`; add new models there, newest first), Android by `navigator.userAgentData` or the UA. A size several iPhones share shows the size until the user picks a model in Settings > About (`store` key `deviceModel`, on the device only).
+- `tools/icon-sheet.html` (serve the repo root) shows every icon in both styles and any themes, for drawing new ones.
+

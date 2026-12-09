@@ -12,6 +12,8 @@ From [omacom/omarchy](https://github.com/omacom/omarchy) 4.6, Copyright (c) Davi
 - the arcade and papercraft app icon templates (`icons/arcade/*.svg.tpl`, `icons/papercraft/*.svg.tpl`) in `js/omarchy-assets.js`
 
 The other papercraft icons (`js/paper-icons.js`) and pixel icons (`js/pixel-icons.js`) are this project's own drawings in those styles, under this project's MIT license.
+That includes the icons for Google's apps and YouTube: generic shapes (an envelope, a calendar, a play button) in the theme's colors, not Google's logos.
+Gmail, Google Calendar, Drive, Photos, Maps, Keep, Meet, Messages, Docs, Sheets, Slides, Gemini and YouTube are trademarks of Google LLC; this project is not affiliated with Google.
 - the icon coloring rules of `omarchy-theme-icon-palette`, ported to JavaScript in `js/icon-palette.js`
 
 ## Omarchy theme backgrounds (MIT)

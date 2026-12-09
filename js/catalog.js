@@ -57,3 +57,24 @@ export const ASSISTANTS = {
   grok: { name: "Grok", url: "https://grok.com/?q=" },
   perplexity: { name: "Perplexity", url: "https://www.perplexity.ai/search?q=" },
 };
+
+// Web apps with an icon drawn in Omarchy's style (both icon styles, theme colors), found by the link's site.
+// Anything else shows the site's own icon. "themed" or "original" is the user's pick (config.webIcons).
+export const WEB_ICON_STYLES = ["themed", "original"];
+const WEB_ICON_HOSTS = {
+  "mail.google.com": "g-gmail", "gmail.com": "g-gmail", "www.gmail.com": "g-gmail", "inbox.google.com": "g-gmail",
+  "calendar.google.com": "g-calendar", "drive.google.com": "g-drive", "photos.google.com": "g-photos", "photos.app.goo.gl": "g-photos",
+  "maps.google.com": "g-maps", "maps.app.goo.gl": "g-maps", "keep.google.com": "g-keep", "meet.google.com": "g-meet",
+  "messages.google.com": "g-messages", "sheets.google.com": "g-sheets", "slides.google.com": "g-slides", "gemini.google.com": "g-gemini",
+  "youtube.com": "g-youtube", "www.youtube.com": "g-youtube", "m.youtube.com": "g-youtube", "youtu.be": "g-youtube",
+};
+/** The drawn icon's name for a web app link, or "" when it has none (other sites keep their own icon). */
+export function drawnWebIcon(url) {
+  let u;
+  try { u = new URL(url); } catch { return ""; }
+  if (u.protocol !== "https:") return "";
+  const host = u.hostname.toLowerCase();
+  if (host === "docs.google.com") return u.pathname.startsWith("/spreadsheets") ? "g-sheets" : u.pathname.startsWith("/presentation") ? "g-slides" : "g-docs";
+  if ((host === "www.google.com" || host === "google.com") && u.pathname.startsWith("/maps")) return "g-maps";
+  return WEB_ICON_HOSTS[host] || "";
+}

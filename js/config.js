@@ -3,7 +3,7 @@
 // pasted AI reply can never inject markup or a javascript: link.
 import { THEME_ORDER } from "./omarchy-themes.js";
 import { ALL_WALLPAPERS, PALETTE_KEYS, REQUIRED_KEYS } from "./themes.js";
-import { APP_IDS, ASSISTANTS, SIZES, WIDGET_COLORS, WIDGET_KINDS, WIDGET_META } from "./catalog.js";
+import { APP_IDS, ASSISTANTS, SIZES, WEB_ICON_STYLES, WIDGET_COLORS, WIDGET_KINDS, WIDGET_META } from "./catalog.js";
 import { ICON_STYLES } from "./pixel-icons.js";
 import { packPage } from "./layout.js";
 
@@ -53,6 +53,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   clock24: false,
   assistant: "claude",
   iconStyle: "papercraft",
+  webIcons: "themed",
   dock: DEFAULT_DOCK,
   pages: DEFAULT_PAGES,
   folders: DEFAULT_FOLDERS,
@@ -158,6 +159,7 @@ export function validateConfig(input) {
   c.clock24 = typeof input.clock24 === "boolean" ? input.clock24 : d.clock24;
   c.assistant = Object.hasOwn(ASSISTANTS, input.assistant) ? input.assistant : d.assistant;
   c.iconStyle = ICON_STYLES.includes(input.iconStyle) ? input.iconStyle : d.iconStyle;
+  c.webIcons = WEB_ICON_STYLES.includes(input.webIcons) ? input.webIcons : d.webIcons;
   c.lockOnStart = input.lockOnStart === true;
   c.screensaver = [0, 1, 2, 5, 10, 30].includes(input.screensaver) ? input.screensaver : d.screensaver;
   c.motd = text(input.motd, 160) || d.motd;
@@ -242,6 +244,7 @@ Rules:
 - wallpaper: "auto" (the theme's own), "logo" (the Omarchy wordmark on the theme color) or "photo" (the user's own picture).
 - assistant: ${Object.keys(ASSISTANTS).join(", ")} (where search sends questions).
 - iconStyle: ${ICON_STYLES.map((x) => `"${x}"`).join(" or ")} (Omarchy's two app icon sets, both in the theme's colors).
+- webIcons: "themed" (Google's apps and YouTube get icons drawn in that style and the theme's colors) or "original" (every web app shows its site's own icon).
 - webApps entries: {"id","name","url"} with https:// links only.
 - folders: up to 12 of {"id","name","items"}; items are app ids (${APP_IDS.join(", ")}) or "web:<webApp id>", up to 16.
 - dock: up to 5 of: app ids, "web:<webApp id>" or "f:<folder id>".

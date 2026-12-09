@@ -11,7 +11,7 @@ import { store, files, photos, shrinkPhoto } from "./store.js";
 import { wx } from "./widgets.js";
 import { snake, mines, bricks } from "./games.js";
 
-export const APP_VERSION = "3.0";
+export const APP_VERSION = "3.1";
 const field = (attrs) => h("input", { class: "field", autocomplete: "off", ...attrs });
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const toggle = (label, on, onchange) => h("label", { class: "switch-row" }, h("span", { text: label }),
@@ -614,6 +614,7 @@ function settings(body, shell) {
           draw();
         }))),
       box("look", "", select("app icons", c.iconStyle, [["papercraft", "Papercraft"], ["arcade", "Arcade (pixel)"]], (v) => shell.setConfig({ iconStyle: v })),
+        select("google icons", c.webIcons, [["themed", "Omarchy style"], ["original", "Their own"]], (v) => shell.setConfig({ webIcons: v })),
         toggle("24-hour clock", c.clock24, (v) => shell.setConfig({ clock24: v })), h("div", { class: "row" }, btn([ico("palette"), " themes & wallpaper"], () => shell.openApp("themes"), "chip"))),
       box("search", "", select("ask", c.assistant, Object.entries(ASSISTANTS).map(([k, a]) => [k, a.name]), (v) => shell.setConfig({ assistant: v })),
         h("div", { class: "muted small", text: "Search shows your apps first. Anything else becomes a question for this assistant, opened on its own site." })),
@@ -651,7 +652,14 @@ function aboutList(shell) {
     storage.textContent = quota ? `${mb(usage)} used of ${quota > 2 ** 30 ? (quota / 2 ** 30).toFixed(1) + " GB" : mb(quota)}` : mb(usage) + " used";
   }).catch(() => { storage.textContent = "not shared"; });
   if (!navigator.storage?.estimate) storage.textContent = "not shared";
-  const rows = [["device", shell.device()], ["system", system], ["browser", browser + (standalone ? " · home screen app" : "")],
+  // iPhones that share a screen size can't be told apart by a web page: let the user pick theirs once
+  const dev = shell.deviceInfo();
+  const device = dev.choices.length
+    ? h("select", { class: "field kv-sel", "aria-label": "Your phone model", onchange: (e) => { shell.setDevice(e.target.value); shell.toast(e.target.value ? "This phone is now " + e.target.value : "Back to the screen size"); } },
+      h("option", { value: "", text: dev.size + " (pick yours)", selected: !dev.choices.includes(dev.name) }),
+      dev.choices.map((m) => h("option", { value: m, text: m, selected: m === dev.name })))
+    : dev.name;
+  const rows = [["device", device], ["system", system], ["browser", browser + (standalone ? " · home screen app" : "")],
     ["screen", `${screen.width}×${screen.height} @${Math.round(devicePixelRatio * 100) / 100}x`],
     ["memory", navigator.deviceMemory ? `${navigator.deviceMemory} GB or more` : "not shared"], ["storage", storage],
     ["version", "Omarchy-style Phone " + APP_VERSION], ["theme", shell.theme.name], ["icons", shell.config.iconStyle], ["uptime", shell.uptime()],
@@ -754,7 +762,7 @@ function about(body, shell) {
       li("Hold", "an empty spot on home: move or remove things, add widgets, folders and pages."),
       li("⊟", "in an app's title bar: open a second app beside it (tiling, up to 3)."),
       li("Keys", "Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back."))),
-    box("privacy", "", h("p", { class: "small", text: "Everything stays in this browser on this device: settings, notes, contacts and photos. Weather sends only the place you pick to Open-Meteo. Web apps open on their own sites. Their icons load from those sites, or from Google's and DuckDuckGo's icon servers when a site has none." })),
+    box("privacy", "", h("p", { class: "small", text: "Everything stays in this browser on this device: settings, notes, contacts and photos. Weather sends only the place you pick to Open-Meteo. Web apps open on their own sites. Google's apps and YouTube use icons drawn in Omarchy's style (or their own, in Settings). Other icons load from those sites, or from Google's and DuckDuckGo's icon servers when a site has none." })),
     box("credits", "", h("p", { class: "small", text: "Logo, themes, wallpapers and the papercraft and arcade app icons: Omarchy by David Heinemeier Hansson and contributors (MIT). Font: JetBrains Mono (SIL OFL 1.1). Ideas from the Omamobile community project and the people running Omarchy on real phones. Weather: Open-Meteo." })),
     h("div", { class: "row wrap" }, btn("source on GitHub ↗", () => shell.openWeb("https://github.com/Expatrocious/omarchy-phone"), "chip"),
       btn("omarchy.org ↗", () => shell.openWeb("https://omarchy.org/"), "chip"))));

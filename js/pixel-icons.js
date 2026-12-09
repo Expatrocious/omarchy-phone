@@ -118,6 +118,76 @@ const DRAW = {
     d.rect(5, 7, 2, 2, "b"); d.rect(9, 7, 2, 2, "b"); d.px(5, 7, "p"); d.px(9, 7, "p"); d.rect(7, 10, 2, 1, "r");
     d.outline();
   },
+  // ---- Google's apps in the arcade style (generic shapes in the theme's colors, not Google's logos) ----
+  "g-gmail": (d) => {
+    d.rect(1, 3, 14, 10, "p"); d.rect(1, 3, 2, 10, "m"); d.rect(13, 3, 2, 10, "m");
+    for (let i = 0; i < 5; i++) { d.rect(3 + i, 3 + i, 1, 2, "m"); d.rect(12 - i, 3 + i, 1, 2, "m"); }
+    d.outline();
+  },
+  "g-calendar": (d) => {
+    d.rect(1, 2, 14, 13, "m"); d.rect(2, 6, 12, 8, "p"); d.rect(4, 1, 1, 3, "b"); d.rect(11, 1, 1, 3, "b");
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d.px(3 + c * 3, 7 + r * 2, r === 1 && c === 2 ? "k" : "i");
+    d.rect(9, 9, 2, 1, "k");
+    d.outline();
+  },
+  "g-drive": (d) => {
+    for (let y = 2; y < 12; y++) d.rect(6 - Math.floor((y - 2) * 0.55), y, 3, 1, "m");
+    for (let y = 2; y < 11; y++) d.rect(8 + Math.floor((y - 2) * 0.6), y, 3, 1, "k");
+    d.rect(4, 11, 11, 3, "o"); d.clear(14, 11); d.clear(4, 13);
+    d.outline();
+  },
+  "g-photos": (d) => {
+    const petal = (cx, cy, keep, c) => { for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) if ((i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= 10 && keep(i, j)) d.px(i, j, c); };
+    petal(8, 5, (i) => i >= 8, "m"); petal(11, 8, (i, j) => j >= 8, "k"); petal(8, 11, (i) => i < 8, "o"); petal(5, 8, (i, j) => j < 8, "r");
+    d.outline();
+  },
+  "g-maps": (d) => {
+    d.rect(1, 3, 4, 11, "p"); d.rect(5, 2, 6, 11, "p"); d.rect(11, 3, 4, 11, "p"); d.rect(5, 3, 1, 10, "i"); d.rect(10, 3, 1, 10, "i");
+    d.px(2, 11, "i"); d.px(4, 10, "i"); d.px(12, 11, "i");
+    d.disc(8, 5.5, 3.4, "m"); d.rect(6, 8, 4, 2, "m"); d.rect(7, 10, 2, 2, "m"); d.rect(7, 4, 2, 2, "p");
+    d.outline();
+  },
+  "g-youtube": (d) => {
+    d.rect(1, 4, 14, 9, "r"); d.clear(1, 4); d.clear(14, 4); d.clear(1, 12); d.clear(14, 12);
+    d.rect(6, 6, 2, 5, "p"); d.rect(8, 7, 2, 3, "p"); d.px(10, 8, "p");
+    d.outline();
+  },
+  "g-keep": (d) => {
+    d.rect(3, 1, 10, 14, "m"); d.clear(11, 1, 2, 1); d.clear(12, 2); d.px(11, 2, "s");
+    d.disc(8, 6.5, 2.7, "p"); d.rect(7, 9, 2, 1, "p"); d.rect(7, 10, 2, 1, "b"); d.rect(7, 12, 2, 1, "b");
+    d.outline();
+  },
+  "g-meet": (d) => {
+    d.rect(1, 4, 10, 8, "m"); d.clear(1, 4); d.clear(10, 4); d.clear(1, 11); d.clear(10, 11);
+    d.rect(11, 6, 1, 4, "k"); d.rect(12, 5, 1, 6, "k"); d.rect(13, 4, 2, 8, "k"); d.px(3, 6, "p");
+    d.outline();
+  },
+  "g-messages": (d) => {
+    d.disc(8, 7, 6.2, "m"); d.rect(3, 11, 2, 2, "m"); d.px(2, 13, "m");
+    d.rect(5, 6, 6, 1, "p"); d.rect(5, 8, 4, 1, "p");
+    d.outline();
+  },
+  "g-docs": (d) => {
+    d.rect(3, 1, 10, 14, "m"); d.clear(11, 1, 2, 1); d.clear(12, 2); d.px(11, 2, "p");
+    for (const y of [6, 8, 10]) d.rect(5, y, 6, 1, "p");
+    d.rect(5, 12, 4, 1, "p");
+    d.outline();
+  },
+  "g-sheets": (d) => {
+    d.rect(3, 1, 10, 14, "k"); d.clear(11, 1, 2, 1); d.clear(12, 2); d.px(11, 2, "p");
+    d.rect(5, 6, 6, 7, "p"); d.rect(6, 7, 1, 2, "k"); d.rect(8, 7, 2, 2, "k"); d.rect(6, 10, 1, 2, "k"); d.rect(8, 10, 2, 2, "k");
+    d.outline();
+  },
+  "g-slides": (d) => {
+    d.rect(3, 1, 10, 14, "o"); d.clear(11, 1, 2, 1); d.clear(12, 2); d.px(11, 2, "p");
+    d.rect(5, 7, 6, 5, "p"); d.rect(6, 8, 4, 3, "o");
+    d.outline();
+  },
+  "g-gemini": (d) => {
+    d.rect(6, 2, 2, 12, "m"); d.rect(1, 7, 12, 2, "m"); d.rect(5, 5, 4, 6, "m"); d.rect(4, 6, 6, 4, "m");
+    d.px(13, 1, "k"); d.rect(12, 2, 3, 1, "k"); d.px(13, 3, "k");
+    d.outline();
+  },
 };
 
 export const PIXEL = Object.fromEntries(Object.entries(DRAW).map(([name, draw]) => [name, toSVG(grid(draw))]));

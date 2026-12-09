@@ -370,6 +370,60 @@ for (const vp of VIEWPORTS) {
   ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
   await s.close();
 }
+// ---------- an iPhone Air home-screen app ----------
+// WebKit lays a home-screen app out one status bar short of the screen (844 of 912 points on an Air), which left an
+// empty band under the nav. Emulated here: the short layout, the real screen size, the safe areas and standalone mode.
+if (!ONLY || ONLY.has("iphone")) {
+  console.log("\niPhone Air home-screen app (420x912, laid out 844 tall)");
+  const s = await session([420, 844]);
+  const { S, js, until } = s;
+  const metrics = (w, h) => S("Emulation.setDeviceMetricsOverride", { width: 420, height: 844, deviceScaleFactor: 3, mobile: true, screenWidth: w, screenHeight: h });
+  await metrics(420, 912);
+  let insets = true;
+  try { await S("Emulation.setSafeAreaInsetsOverride", { insets: { top: 68, bottom: 34 } }); } catch { insets = false; warn("this Chromium can't emulate safe areas; the home-bar checks are skipped"); }
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })" });
+  await S("Page.navigate", { url: BASE });
+  ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "boots as a home-screen app");
+  await sleep(400);
+  ok(await js("const r = document.getElementById('phone').getBoundingClientRect(); return r.top === 0 && r.height === 912"), "the phone fills the whole 912-point screen, not the 844 it is laid out in");
+  ok(await js("return document.getElementById('nav').getBoundingClientRect().bottom === 912 && document.getElementById('wall').getBoundingClientRect().bottom === 912"),
+    "the wallpaper and the nav reach the bottom edge (no empty band)");
+  if (insets) {
+    ok(await js("return document.getElementById('phone').classList.contains('sys-home') && !document.querySelector('#nav-home .pill').offsetWidth && document.querySelector('#nav-home .ic').getBoundingClientRect().width > 0"),
+      "with the phone's own home bar below, the nav shows a home button instead of a second pill");
+    ok(await js("return Math.round(document.getElementById('bar').getBoundingClientRect().height) === 68 + 28"), "the status bar clears the 68-point top safe area");
+  }
+  ok(await js("return document.querySelector('.ff-host span:last-child')?.textContent === 'iPhone Air'"), "fastfetch says iPhone Air");
+  ok(await js("return omaphone.shell.device() === 'iPhone Air' && omaphone.shell.deviceInfo().exact"), "the model is exact, nothing to pick");
+  ok(await js("return document.querySelectorAll('#dock [data-folder=\"google\"] img.mini-ic[data-icon^=\"g-\"]').length === 4"), "the Google folder in the dock shows drawn icons");
+  await js("document.querySelector('#dock [data-folder=\"google\"]').click()");
+  await sleep(400);
+  ok(await js("const i = [...document.querySelectorAll('.folder-grid img[data-icon^=\"g-\"]')]; return i.length === 9 && i.every((x) => x.complete && x.naturalWidth > 0)"), "all nine Google apps have drawn icons that render");
+  await s.shot("google-folder");
+  await js("omaphone.closeOverlays(); omaphone.shell.setConfig({ webIcons: 'original' })");
+  await sleep(300);
+  ok(await js("return document.querySelectorAll('#dock [data-folder=\"google\"] .site-ic').length === 4 && !document.querySelector('#dock [data-folder=\"google\"] img[data-icon^=\"g-\"]')"), "Settings can switch them back to the sites' own icons");
+  await js("omaphone.shell.setConfig({ webIcons: 'themed' })");
+  await sleep(200);
+  ok(await js("return !!document.querySelector('[data-app=\"web:youtube\"] img[data-icon=\"g-youtube\"]')"), "YouTube on page 3 uses the drawn icon");
+  if (SHOTS) {
+    const { data } = await S("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 420, height: 912, scale: 1 } });
+    fs.writeFileSync(path.join(SHOTS, "iphone-air-home.png"), Buffer.from(data, "base64"));
+  }
+  // a size several models share: the size until the user picks theirs in Settings > About
+  await metrics(402, 874);
+  ok(await js("return omaphone.shell.device() === 'iPhone 6.3-inch'"), "a 6.3-inch iPhone shows its size until the user picks");
+  await js("omaphone.openApp('settings')");
+  await sleep(500);
+  ok(await js("const s = document.querySelector('.kv-sel'); return !!s && [...s.options].some((o) => o.value === 'iPhone 17 Pro')"), "Settings > About offers the models with that screen");
+  await js("const s = document.querySelector('.kv-sel'); s.value = 'iPhone 17 Pro'; s.dispatchEvent(new Event('change'))");
+  await sleep(300);
+  ok(await js("return omaphone.shell.device() === 'iPhone 17 Pro' && localStorage.getItem('omaphone.deviceModel') === '\"iPhone 17 Pro\"'"), "picking one names the phone (kept on the device)");
+  await js("omaphone.shell.setDevice('')");
+  ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
+  await s.close();
+}
+
 // ---------- offline cache and updates (the service worker runs on localhost only with ?sw) ----------
 if (!ONLY || ONLY.has("offline")) {
   console.log("\noffline and updates");

@@ -11,7 +11,8 @@ import { OMARCHY_THEMES, THEME_ORDER } from "../js/omarchy-themes.js";
 import { iconRoles } from "../js/icon-palette.js";
 import { ICON_SETS, ICON_STYLES, iconSVG } from "../js/pixel-icons.js";
 import { PAPERCRAFT } from "../js/omarchy-assets.js";
-import { APP_META, WIDGET_META } from "../js/catalog.js";
+import { APP_META, WIDGET_META, drawnWebIcon, WEB_ICON_STYLES } from "../js/catalog.js";
+import { detectDevice, androidModelFromUA, IPHONE_SCREENS, ALL_IPHONES } from "../js/device.js";
 import * as G from "../js/games-core.js";
 
 const base = () => JSON.parse(JSON.stringify(DEFAULT_CONFIG));
@@ -311,4 +312,62 @@ test("bricks: levels get taller and tougher; the ball bounces off the right side
   assert.equal(G.hitBox(5, 12, 3, 0, 0, 100, 10), "y");
   assert.equal(G.hitBox(102, 5, 3, 0, 0, 100, 10), "x");
   assert.equal(G.hitBox(200, 200, 3, 0, 0, 100, 10), null);
+});
+
+// ---------------- web app icons ----------------
+test("Google's apps and YouTube get drawn icons in both styles; other sites keep their own", () => {
+  const roles = iconRoles(OMARCHY_THEMES["tokyo-night"].colors, "dark");
+  const google = DEFAULT_CONFIG.folders.find((f) => f.id === "google").items.map((it) => DEFAULT_CONFIG.webApps.find((a) => "web:" + a.id === it));
+  assert.equal(google.length, 9);
+  for (const a of google) {
+    const name = drawnWebIcon(a.url);
+    assert.match(name, /^g-/, a.url);
+    for (const style of ICON_STYLES) {
+      assert.ok(ICON_SETS[style][name], `${style} ${name}`);
+      const svg = iconSVG(name, roles, style);
+      assert.ok(svg.startsWith("<svg") && !svg.includes("{{") && !svg.includes("#888888"), `${style} ${name}`);
+    }
+  }
+  for (const [url, want] of [["https://www.youtube.com/watch?v=x", "g-youtube"], ["https://youtu.be/x", "g-youtube"], ["https://docs.google.com/spreadsheets/d/1", "g-sheets"],
+    ["https://docs.google.com/presentation/", "g-slides"], ["https://docs.google.com/document/d/1", "g-docs"], ["https://www.google.com/maps/place/x", "g-maps"],
+    ["https://gemini.google.com/app", "g-gemini"], ["https://claude.ai/", ""], ["https://music.youtube.com/", ""], ["https://www.google.com/", ""],
+    ["http://mail.google.com/", ""], ["https://mail.google.com.evil.example/", ""], ["not a url", ""]]) assert.equal(drawnWebIcon(url), want, url);
+  for (const n of Object.keys(ICON_SETS.papercraft).filter((k) => k.startsWith("g-"))) assert.ok(ICON_SETS.arcade[n], "arcade " + n);
+  assert.deepEqual(WEB_ICON_STYLES, ["themed", "original"]);
+  assert.equal(DEFAULT_CONFIG.webIcons, "themed");
+  assert.equal(validateConfig({ ...base(), webIcons: "original" }).config.webIcons, "original");
+  assert.equal(validateConfig({ ...base(), webIcons: "<b>" }).config.webIcons, "themed");
+  assert.ok(aiPrompt(base(), "").includes("webIcons"));
+});
+
+// ---------------- device name ----------------
+test("the phone's model: exact when its screen is its own, a pick when a size is shared", () => {
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+  const air = detectDevice({ ua: iphone, w: 420, h: 912, dpr: 3 });
+  assert.deepEqual(air, { name: "iPhone Air", exact: true, choices: [], size: "iPhone Air" });
+  assert.equal(detectDevice({ ua: iphone, w: 912, h: 420, dpr: 3 }).name, "iPhone Air"); // turned sideways
+  const pro = detectDevice({ ua: iphone, w: 402, h: 874, dpr: 3 });
+  assert.equal(pro.exact, false);
+  assert.equal(pro.name, "iPhone 6.3-inch");
+  assert.ok(pro.choices.includes("iPhone 17 Pro") && pro.choices.includes("iPhone 17") && pro.choices.includes("iPhone 16 Pro"));
+  assert.equal(detectDevice({ ua: iphone, w: 402, h: 874, dpr: 3, picked: "iPhone 17 Pro" }).name, "iPhone 17 Pro");
+  assert.equal(detectDevice({ ua: iphone, w: 402, h: 874, dpr: 3, picked: "<script>" }).name, "iPhone 6.3-inch");
+  assert.equal(detectDevice({ ua: iphone, w: 440, h: 956, dpr: 3 }).choices[0], "iPhone 18 Pro Max");
+  assert.equal(detectDevice({ ua: iphone, w: 375, h: 667, dpr: 2 }).size, "iPhone 4.7-inch");
+  assert.equal(detectDevice({ ua: iphone, w: 414, h: 896, dpr: 2 }).choices.join(), "iPhone 11,iPhone XR");
+  assert.equal(detectDevice({ ua: iphone, w: 999, h: 999, dpr: 3 }).name, "iPhone");
+  // every screen is a distinct size and every model is listed once
+  assert.equal(new Set(IPHONE_SCREENS.map((s) => s.slice(0, 3).join("x"))).size, IPHONE_SCREENS.length);
+  assert.equal(ALL_IPHONES.length, IPHONE_SCREENS.reduce((n, s) => n + s[4].length, 0));
+  // iPad (iPadOS asks for desktop sites), Android
+  assert.equal(detectDevice({ ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", touch: 5, w: 820, h: 1180, dpr: 2 }).name, "iPad");
+  assert.equal(detectDevice({ ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", touch: 0 }).name, "Mac");
+  const chrome = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+  assert.equal(detectDevice({ ua: chrome }).name, "Android phone");
+  assert.equal(detectDevice({ ua: chrome, model: "Pixel 9 Pro" }).name, "Pixel 9 Pro");
+  assert.equal(detectDevice({ ua: chrome, model: "SM-S928U" }).name, "Samsung SM-S928U");
+  assert.equal(androidModelFromUA("Mozilla/5.0 (Linux; Android 14; SM-S921B Build/UP1A.231005.007) AppleWebKit/537.36"), "SM-S921B");
+  assert.equal(androidModelFromUA("Mozilla/5.0 (Linux; Android 15; Pixel 8a) AppleWebKit/537.36"), "Pixel 8a");
+  assert.equal(androidModelFromUA("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0"), "");
+  assert.equal(androidModelFromUA(chrome), "");
 });

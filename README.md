@@ -29,7 +29,7 @@ After the first visit it works offline (except weather and web apps). New versio
 | **Terminal** | `fastfetch`, `omarchy-theme-set nord`, `omarchy-theme-next`, `bg next`, `btop`, `cal`, `weather`, `omasay`, `ask …`, Tab completion and history. Type `help`. |
 | **Themes** | All 23 Omarchy themes with their wallpapers, the Omarchy wordmark as a wallpaper, or your own photo. App icons in Omarchy's papercraft or arcade style. Corners, borders, gaps and text size are adjustable. |
 | **Lock & screensaver** | A lock screen with a big clock, your notifications and an optional PIN (stored as a salted hash), and Omarchy's screensaver: the logo decoding itself. |
-| **Web apps** | Gmail, Google Messages, Calendar, Drive, Photos, Maps, YouTube, Keep, Meet, Claude, ChatGPT, Grok, each with its own icon. Add any site. |
+| **Web apps** | Gmail, Google Messages, Calendar, Drive, Photos, Maps, YouTube, Keep, Meet, Claude, ChatGPT, Grok. Google's apps and YouTube (also Docs, Sheets, Slides and Gemini when you add them) get icons drawn in the papercraft or arcade style and your theme's colors, or their own icons if you prefer; other sites show their own icon at the sharpest size they offer. Add any site. |
 
 Getting around: the **bottom bar** has back, the home bar (hold it for recent apps) and recent apps; swipe it sideways to change workspace. **Swipe up** on home (or tap Search) for every app; anything that isn't an app becomes a question for your AI. Keyboard: Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back.
 
@@ -51,7 +51,7 @@ Building something bigger (a new app, widget or game)? See [AGENTS.md](AGENTS.md
 
 ## Privacy
 
-Everything stays in your browser on that device, including your contacts and photos: no accounts, analytics, tracking or cookies. Outside requests: Weather sends only the place you pick to [Open-Meteo](https://open-meteo.com/), and web app icons load from those sites (or from Google's and DuckDuckGo's icon servers for sites without one).
+Everything stays in your browser on that device, including your contacts and photos: no accounts, analytics, tracking or cookies. Outside requests: Weather sends only the place you pick to [Open-Meteo](https://open-meteo.com/), and web app icons load from those sites (or from Google's and DuckDuckGo's icon servers for sites without one). The phone's model comes from its screen size (iPhone) or what the browser shares (Android); nothing is sent.
 
 ## Make your own copy
 
@@ -89,6 +89,7 @@ js/themes.js             palettes, CSS variables, wallpapers
 js/icon-palette.js       Omarchy's icon coloring rules
 js/paper-icons.js        the papercraft icons drawn for this project, in Omarchy's papercraft style
 js/pixel-icons.js        the pixel icons drawn for this project, and both icon sets
+js/device.js             which phone this is (iPhone screen sizes, Android model names)
 js/store.js              what stays on the device: settings, notes, the wallpaper photo, camera photos
 js/omarchy-*.js          generated from Omarchy's files by tools/build-assets.py
 js/terminal.js           terminal commands and Tab completion

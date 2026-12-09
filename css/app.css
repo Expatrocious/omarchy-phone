@@ -109,6 +109,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 
 /* ---------- the phone ---------- */
 #phone { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.ios-app #phone { bottom: auto; height: var(--app-h, 100%); }
 #phone.kb { bottom: auto; height: var(--vvh, 100%); }
 #wall { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); }
 #wall-img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -166,6 +167,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .site-ic.has-img { background: #f4f4f2; }
 .site-ic.has-img img { opacity: 1; }
 .site-ic.has-img .site-letter { visibility: hidden; }
+.site-ic.full img { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile > .site-ic { scale: .86; } /* a site's square icon fills its box; drawn icons leave a margin, so match them */
 
 /* folders: a glass square with the first four icons */
 .fold-ic { display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); gap: 9%; padding: 13%; width: 46px; height: 46px; flex: none;
@@ -480,6 +483,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .kv { display: flex; flex-direction: column; }
 .kv-row { display: flex; justify-content: space-between; gap: 12px; min-height: 30px; align-items: center; border-bottom: 1px solid var(--soft); font-size: .92em; }
 .kv-row:last-child { border-bottom: 0; }
+.kv-sel { width: auto; max-width: 62%; min-height: 30px; padding: 3px 6px; margin: 3px 0; text-align: right; font-size: 1em; color: var(--fg-bright); }
 .kv-row > span:last-child { text-align: right; color: var(--fg-bright); overflow-wrap: anywhere; }
 
 .theme-strip { display: flex; gap: 12px; overflow-x: auto; padding: 10px 2px 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
@@ -559,6 +563,11 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 #nav-home { justify-self: center; width: 100%; max-width: 200px; }
 .pill { display: block; width: min(134px, 36vw); height: 5px; border-radius: 3px; background: var(--fg-bright); box-shadow: 0 0 4px #0005; }
 #nav-home:active .pill { background: var(--accent); }
+#nav-home .ic { display: none; }
+/* the phone draws its own home bar below: a home button here instead of a second pill, and the row sits lower */
+#phone.sys-home #nav { height: calc(var(--nav-h) + max(var(--safe-b) - 12px, 0px)); padding-bottom: max(var(--safe-b) - 12px, 0px); }
+#phone.sys-home #nav-home .pill { display: none; }
+#phone.sys-home #nav-home .ic { display: block; }
 #phone.kb #nav { display: none; }
 
 /* ---------- overlays ---------- */

@@ -6,9 +6,10 @@ import { dwindle, fuzzyScore, packPage, MAX_WINDOWS, MAX_WORKSPACES } from "./la
 import { APP_META, WIDGET_META, ASSISTANTS } from "./catalog.js";
 import { MOUNTS } from "./apps.js";
 import { BUILTIN, TITLES, TOGGLES, customWidget, wx } from "./widgets.js";
-import { h, btn, ico, omarchyMark, appIcon, siteIcon, setIconRoles, fmtTime, onLongPress, onSwipe } from "./dom.js";
+import { h, btn, ico, omarchyMark, appIcon, siteIcon, setIconRoles, setWebIcons, fmtTime, onLongPress, onSwipe } from "./dom.js";
 import { icon } from "./icons.js";
 import { store, files } from "./store.js";
+import { detectDevice } from "./device.js";
 import { OMARCHY_LOGO_SVG, LOGO_TXT } from "./omarchy-assets.js";
 
 const $ = (s) => document.querySelector(s);
@@ -97,15 +98,18 @@ function sfx(kind) {
 }
 const vibrate = (ms) => { try { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms); } catch {} };
 
-function deviceName() {
-  const ua = navigator.userAgent;
-  if (/iPhone/.test(ua)) return "iPhone";
-  if (/iPad/.test(ua)) return "iPad";
-  if (/Android/.test(ua)) return "Android";
-  if (/Mac OS X/.test(ua)) return "Mac";
-  if (/Linux/.test(ua)) return "Linux";
-  return "a browser";
+// The model: from the screen on an iPhone (the user can pick theirs when a size is shared), from the browser on Android
+let uaModel = "";
+const deviceInfo = () => detectDevice({ ua: navigator.userAgent, w: screen.width, h: screen.height, dpr: devicePixelRatio,
+  touch: navigator.maxTouchPoints, model: uaModel, picked: store.get("deviceModel", "") });
+const deviceName = () => deviceInfo().name;
+function setDevice(name) {
+  if (name) store.set("deviceModel", String(name).slice(0, 40)); else store.del("deviceModel");
+  updateWidgets(true);
 }
+navigator.userAgentData?.getHighEntropyValues?.(["model"]).then((v) => {
+  if (v?.model) { uaModel = String(v.model); updateWidgets(true); }
+}).catch(() => {});
 function uptime() { const m = Math.floor((Date.now() - state.started) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`; }
 const batteryInfo = () => (battery ? { level: battery.level, charging: battery.charging } : null);
 const batteryStr = () => (battery ? `${Math.round(battery.level * 100)}%${battery.charging ? " ⚡" : ""}` : "");
@@ -148,7 +152,7 @@ const shell = {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     location.href = `sms:${n}${body ? (ios ? "&body=" : "?body=") + encodeURIComponent(body) : ""}`;
   },
-  device: deviceName, uptime, battery: batteryStr, batteryInfo,
+  device: deviceName, deviceInfo, setDevice, uptime, battery: batteryStr, batteryInfo,
   running: () => running(),
   termContext: (cols, history) => ({ config, apps: APP_META, themes: allThemes(config), themeName: getTheme(config).name, device: deviceName(),
     screen: { w: screen.width, h: screen.height }, uptime: uptime(), now: new Date(), cols, battery: batteryStr(), weather: weatherLines(),
@@ -172,8 +176,8 @@ function setConfig(patch, opts = {}) {
   const changed = Object.keys(config).filter((k) => JSON.stringify(config[k]) !== JSON.stringify(before[k]));
   if (!changed.length) return;
   applyStyle();
-  if (changed.some((k) => ["theme", "customThemes", "wallpaper", "iconStyle"].includes(k))) applyTheme();
-  if (changed.some((k) => ["pages", "dock", "folders", "widgets", "webApps", "assistant"].includes(k))) renderHome();
+  if (changed.some((k) => ["theme", "customThemes", "wallpaper", "iconStyle", "webIcons"].includes(k))) applyTheme();
+  if (changed.some((k) => ["pages", "dock", "folders", "widgets", "webApps", "assistant", "webIcons"].includes(k))) renderHome();
   else updateWidgets(true);
   renderBar();
   layout();
@@ -192,6 +196,7 @@ function applyTheme() {
   for (const [k, v] of Object.entries(themeVars(t))) r.setProperty(k, v);
   document.documentElement.dataset.mode = t.mode;
   $('meta[name="theme-color"]').content = t.colors.background;
+  setWebIcons(config.webIcons);
   setIconRoles(themeIconRoles(t), config.iconStyle);
   applyWallpaper(t);
   for (const f of themeFns) try { f(t); } catch {}
@@ -1035,11 +1040,30 @@ function boot() {
   b.addEventListener("click", finish);
 }
 
+// ---------------- fitting the screen ----------------
+// An iPhone home-screen app is laid out one status bar short of the screen (WebKit), which left an empty band
+// under the nav bar (68 points on an iPhone Air). There the phone is sized to the whole screen instead.
+// Phones with their own home bar (a bottom safe area) get a home button instead of a second pill.
+const iosApp = navigator.standalone === true;
+function fitScreen() {
+  const root = document.documentElement;
+  if (iosApp) {
+    const portrait = matchMedia("(orientation: portrait)").matches;
+    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    root.style.setProperty("--app-h", Math.max(full, innerHeight) + "px");
+    root.classList.add("ios-app");
+  }
+  const probe = h("div", { style: { position: "fixed", visibility: "hidden", height: "env(safe-area-inset-bottom, 0px)" } });
+  document.body.append(probe);
+  phone.classList.toggle("sys-home", probe.offsetHeight > 0);
+  probe.remove();
+}
+
 // ---------------- input, gestures, ticks ----------------
 function wire() {
   $("#bar-menu").replaceChildren(omarchyMark());
   $("#nav-back").replaceChildren(ico("back"));
-  $("#nav-home").replaceChildren(h("i", { class: "pill" }));
+  $("#nav-home").replaceChildren(h("i", { class: "pill" }), ico("home"));
   $("#nav-recent").replaceChildren(ico("recents"));
   $(".lock-ic").replaceChildren(ico("lock"));
   $("#wall-logo").replaceChildren(h("div", { class: "wl", html: OMARCHY_LOGO_SVG }));
@@ -1074,7 +1098,7 @@ function wire() {
   $("#saver").addEventListener("pointerdown", stopSaver);
   $("#torch").addEventListener("click", () => setQuick({ torch: false }));
   $("#banner").addEventListener("click", () => $("#banner").classList.remove("show"));
-  addEventListener("resize", () => { layout(); scrollToPage(state.page, false); placeLogo(); });
+  addEventListener("resize", () => { fitScreen(); layout(); scrollToPage(state.page, false); placeLogo(); });
   addEventListener("online", renderBarRight);
   addEventListener("offline", renderBarRight);
   for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => (state.lastInput = Date.now()), { capture: true, passive: true });
@@ -1145,6 +1169,7 @@ function watchUpdates() {
 }
 
 // ---------------- start ----------------
+fitScreen();
 wire();
 applyAll();
 boot();

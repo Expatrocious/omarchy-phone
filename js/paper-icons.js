@@ -107,4 +107,70 @@ export const PAPER_ICONS = {
     `<g fill="${ORANGE}"><rect x="120" y="226" width="82" height="34" rx="10"/><rect x="310" y="226" width="82" height="34" rx="10"/></g>` +
     d.piece('<circle cx="282" cy="300" r="17"/>', PAPER, 5) +
     d.piece('<rect x="196" y="352" width="120" height="22" rx="11"/>', PAPER, 5)),
+  // ---- Google's apps, drawn in Omarchy's papercraft style (generic shapes in the theme's colors, not Google's logos) ----
+
+  // An envelope: a pale body, main-colored sides and a main-colored fold
+  "g-gmail": draw((d) => d.piece('<rect x="92" y="146" width="328" height="230" rx="30"/>', PAPER) +
+    d.piece('<path d="M92 176a30 30 0 0 1 30-30h14l120 96 120-96h14a30 30 0 0 1 30 30v170a30 30 0 0 1-30 30h-34V232l-100 78-100-78v144h-34a30 30 0 0 1-30-30z"/>', MAIN, 6)),
+
+  // A calendar page: a main-colored top with two dark rings, a pale page with a grid of days, today in the highlight
+  "g-calendar": draw((d) => d.piece('<rect x="100" y="118" width="312" height="290" rx="34"/>', MAIN) +
+    d.piece('<rect x="120" y="196" width="272" height="192" rx="18"/>', PAPER, 0) +
+    d.body('<rect x="160" y="88" width="30" height="66" rx="15"/><rect x="322" y="88" width="30" height="66" rx="15"/>', 5) +
+    `<g fill="${INK}" opacity=".45">${[0, 1, 2].flatMap((r) => [0, 1, 2, 3].map((c) => (r === 1 && c === 2 ? "" : `<rect x="${146 + c * 60}" y="${218 + r * 54}" width="40" height="34" rx="8"/>`))).join("")}</g>` +
+    d.piece('<rect x="266" y="272" width="40" height="34" rx="8"/>', MARK, 4)),
+
+  // A triangle of three folded bands: main on the left, highlight on the right, orange along the bottom
+  "g-drive": draw((d) => d.piece('<path d="M108 330l54 92h188l54-92z"/>', ORANGE, 6) +
+    d.piece('<path d="M206 96h100L196 286l-54 94-60-104z"/>', MAIN, 6) +
+    d.piece('<path d="M306 96l124 214H312L210 132l46-36z"/>', MARK, 6)),
+
+  // A pinwheel of four petals in four theme colors
+  "g-photos": draw((d) => [[MAIN, 0], [MARK, 90], [ORANGE, 180], [RED, 270]].map(([c, a]) =>
+    d.piece(`<path d="M256 256V96a80 80 0 0 1 0 160z" ${rot(a)}/>`, c, 5)).join("")),
+
+  // A folded map in three pale panels with a main-colored pin
+  "g-maps": draw((d) => d.piece('<path d="M92 146l108-36 112 36 108-36v258l-108 36-112-36-108 36z"/>', PAPER) +
+    `<path d="M200 110v258l112 36V146z" fill="${INK}" opacity=".14"/>` +
+    `<path d="M128 334c40-22 72 8 114-8" fill="none" stroke="${INK}" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 22" opacity=".6"/>` +
+    d.piece('<path d="M256 352c-46-62-88-104-88-150a88 88 0 0 1 176 0c0 46-42 88-88 150z"/>', MAIN, 8) +
+    `<circle cx="256" cy="202" r="32" fill="${PAPER}"/>`),
+
+  // A video player: a red rounded screen with a pale play triangle
+  "g-youtube": draw((d) => d.piece('<rect x="84" y="148" width="344" height="230" rx="70"/>', RED) +
+    d.piece('<path d="M222 210c0-12 13-19 23-13l78 46c10 6 10 20 0 26l-78 46c-10 6-23-1-23-13z"/>', PAPER, 5)),
+
+  // A note card with a folded corner and a pale light bulb
+  "g-keep": draw((d) => d.piece('<path d="M134 92h176l68 68v228a28 28 0 0 1-28 28H134a28 28 0 0 1-28-28V120a28 28 0 0 1 28-28z"/>', MAIN) +
+    `<path d="M310 92v48a20 20 0 0 0 20 20h48z" fill="${SH}" opacity=".35"/>` +
+    d.piece('<circle cx="242" cy="236" r="62"/><rect x="214" y="270" width="56" height="44" rx="8"/>', PAPER, 5) +
+    `<rect x="218" y="324" width="48" height="16" rx="8" fill="${BODY}"/><rect x="226" y="346" width="32" height="14" rx="7" fill="${BODY}"/>`),
+
+  // A video camera: a main-colored body and a lens hood in the highlight
+  "g-meet": draw((d) => d.piece('<path d="M318 226l92-58c10-6 22 1 22 13v150c0 12-12 19-22 13l-92-58z"/>', MARK, 6) +
+    d.piece('<rect x="80" y="158" width="256" height="196" rx="40"/>', MAIN) +
+    `<circle cx="146" cy="214" r="16" fill="${PAPER}" opacity=".8"/>`),
+
+  // One round speech bubble in the main color with pale lines of text
+  "g-messages": draw((d) => d.piece('<path d="M256 104c92 0 160 60 160 138s-68 138-160 138c-22 0-42-3-60-9l-74 30 18-66c-28-24-44-58-44-93 0-78 68-138 160-138z"/>', MAIN) +
+    `<g fill="${PAPER}"><rect x="170" y="200" width="172" height="24" rx="12"/><rect x="170" y="252" width="118" height="24" rx="12"/></g>`),
+
+  // A page with a folded corner and pale lines of text
+  "g-docs": draw((d) => d.piece('<path d="M140 84h156l88 88v240a28 28 0 0 1-28 28H140a28 28 0 0 1-28-28V112a28 28 0 0 1 28-28z"/>', MAIN) +
+    `<path d="M296 84v62a26 26 0 0 0 26 26h62z" fill="${PAPER}" opacity=".55"/>` +
+    `<g fill="${PAPER}"><rect x="160" y="224" width="176" height="20" rx="10"/><rect x="160" y="270" width="176" height="20" rx="10"/><rect x="160" y="316" width="176" height="20" rx="10"/><rect x="160" y="362" width="110" height="20" rx="10"/></g>`),
+
+  // A page with a pale table
+  "g-sheets": draw((d) => d.piece('<path d="M140 84h156l88 88v240a28 28 0 0 1-28 28H140a28 28 0 0 1-28-28V112a28 28 0 0 1 28-28z"/>', MARK) +
+    `<path d="M296 84v62a26 26 0 0 0 26 26h62z" fill="${PAPER}" opacity=".55"/>` +
+    `<path d="M164 220h184v164H164zM164 274h184M164 330h184M240 220v164" fill="none" stroke="${PAPER}" stroke-width="20" stroke-linejoin="round"/>`),
+
+  // A page with a pale slide on it
+  "g-slides": draw((d) => d.piece('<path d="M140 84h156l88 88v240a28 28 0 0 1-28 28H140a28 28 0 0 1-28-28V112a28 28 0 0 1 28-28z"/>', ORANGE) +
+    `<path d="M296 84v62a26 26 0 0 0 26 26h62z" fill="${PAPER}" opacity=".55"/>` +
+    `<rect x="164" y="232" width="184" height="128" rx="12" fill="none" stroke="${PAPER}" stroke-width="22"/>`),
+
+  // A four-pointed spark in the main color with a small one in the highlight
+  "g-gemini": draw((d) => d.piece('<path d="M240 92c10 90 50 132 140 148-90 16-130 58-140 148-10-90-50-132-140-148 90-16 130-58 140-148z"/>', MAIN) +
+    d.piece('<path d="M372 104c4 30 16 42 46 46-30 4-42 16-46 46-4-30-16-42-46-46 30-4 42-16 46-46z"/>', MARK, 5)),
 };
