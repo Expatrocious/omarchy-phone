@@ -595,7 +595,7 @@ span.li-ic { font-size: 11px; }
 .li-k { flex: none; }
 
 /* folder: a glass card in the middle */
-.folder { align-items: center; justify-content: center; padding: 20px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.overlay.folder { align-items: center; justify-content: center; padding: 20px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .folder-panel { display: flex; flex-direction: column; width: min(100%, 380px); max-height: 80%; padding: 14px 14px 18px; border-radius: calc(var(--pr) + 8px);
   background: color-mix(in srgb, var(--bg) 82%, transparent); box-shadow: inset 0 0 0 1px var(--panel-line), 0 20px 50px #0006;
   transform: scale(.94); transition: transform .18s var(--ease); }
