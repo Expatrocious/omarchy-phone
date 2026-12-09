@@ -1,7 +1,7 @@
 {
   "name": "Omarchy-style Phone (unofficial)",
   "short_name": "Omaphone",
-  "description": "A phone home screen in the style of Omarchy: its logo, 23 themes and wallpapers, pixel app icons, tiling workspaces, a terminal, games and widgets.",
+  "description": "A phone in the style of Omarchy: its logo, 23 themes and wallpapers, papercraft and arcade app icons, folders, contacts, a camera, tiling workspaces, a terminal, games and widgets.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

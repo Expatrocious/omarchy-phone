@@ -1,6 +1,6 @@
 // End-to-end check: serves the app, drives headless Chromium over the DevTools protocol at phone sizes,
 // walks through every app and overlay, and fails on any page error. Screenshots are optional.
-//   node tools/e2e.mjs [--shots DIR] [--viewports 375x667,390x844,430x932] [--only name,name]
+//   node tools/e2e.mjs [--shots DIR] [--viewports 375x553,375x667,390x844,430x932] [--only name,name]
 // Needs Node 22+ (global WebSocket) and a Chromium/Chrome binary (CHROME=/path to pick one).
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -10,7 +10,7 @@ import path from "node:path";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? true : all[i + 1] ?? true]] : a), []));
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const VIEWPORTS = String(args.viewports || "375x667,390x844,430x932").split(",").map((v) => v.split("x").map(Number));
+const VIEWPORTS = String(args.viewports || "375x553,375x667,390x844,430x932").split(",").map((v) => v.split("x").map(Number));
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 const SHOTS = typeof args.shots === "string" ? path.resolve(args.shots) : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -40,7 +40,8 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 const profile = fs.mkdtempSync(path.join(SHOTS || os.tmpdir(), "e2e-profile-"));
 const bin = process.env.CHROME || ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable"].find((b) => fs.existsSync(b));
 const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-  "--disable-extensions", "--disable-sync", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"],
+  "--disable-extensions", "--disable-sync", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb",
+  "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "about:blank"],
 { stdio: ["ignore", "ignore", "pipe"] });
 const wsUrl = await new Promise((resolve, reject) => {
   let buf = "";
@@ -114,9 +115,14 @@ const STEPS = [
     await js("await document.fonts.ready");
     ok(await js("return document.fonts.check('13px JBM')"), "JetBrains Mono loaded");
     ok(await js("return document.querySelectorAll('.page').length === 3"), "three home pages");
-    ok(await js("return document.querySelectorAll('.page[data-page=\"0\"] .home-item').length === 6"), "page 1 has its six items");
-    ok(await js("return document.querySelectorAll('#ws .ws').length === 5 && !!document.querySelector('#ws .ws.on .ws-sq')"), "workspaces 1-5 with the square on the current one");
-    ok(await js("return [...document.querySelectorAll('img[data-icon]')].every((i) => i.complete && i.naturalWidth > 0)"), "every pixel app icon renders");
+    ok(await js("return document.querySelectorAll('.page[data-page=\"0\"] .home-item').length === 10"), "page 1 has its ten items");
+    ok(await js("return !!document.querySelector('#bar-menu svg') && /\\d:\\d\\d/.test(document.querySelector('#bar-clock .bt').textContent) && !!document.querySelector('#bar-r .ic')"),
+      "status bar: the Omarchy icon, the time and the status icons");
+    ok(await js("return document.querySelectorAll('#dock .tile').length === 4 && document.querySelectorAll('#dock .folder .mini-ic').length >= 6"), "dock: Messages, two folders with their icons, Settings");
+    ok(await js("return [...document.querySelectorAll('img[data-icon]')].every((i) => i.complete && i.naturalWidth > 0)"), "every app icon renders");
+    ok(await js("return decodeURIComponent(document.querySelector('img[data-icon=\"omarchy-terminal\"]').src).includes('linearGradient')"), "icons are Omarchy's papercraft set by default");
+    ok(await js("const s = document.getElementById('search').getBoundingClientRect(), d = document.getElementById('dots').getBoundingClientRect(), k = document.getElementById('dock').getBoundingClientRect(); return s.bottom <= d.top + 1 && d.bottom <= k.top + 1 && s.height > 0"),
+      "the search pill sits above the page dots, the dock below them");
     ok(await js("return document.documentElement.scrollWidth <= innerWidth"), "nothing overflows sideways");
     await sleep(1200);
     await shot("home1");
@@ -127,7 +133,7 @@ const STEPS = [
       await sleep(400);
       await shot("home" + (i + 1));
     }
-    const clipped = await js(`return [...document.querySelectorAll('.widget')].filter((w) => { const c = w.querySelector(':scope > :not(.box-t):not(.ed)'); return c && c.scrollHeight > c.clientHeight + 2; }).map((w) => w.className)`);
+    const clipped = await js(`return [...document.querySelectorAll('.widget')].filter((w) => { const c = w.querySelector(':scope > :not(.w-t):not(.ed)'); return c && c.scrollHeight > c.clientHeight + 2; }).map((w) => w.className)`);
     if (clipped.length) warn("widgets with clipped content: " + clipped.join(", "));
     await js("document.getElementById('pages').scrollTo({ left: 0, behavior: 'instant' })");
   }],
@@ -151,6 +157,31 @@ const STEPS = [
     await shot("drawer-search");
     await js("omaphone.closeOverlays()");
   }],
+  ["folders", async ({ js, shot }) => {
+    await js("document.querySelector('#dock .folder[data-folder=\"games\"]').click()");
+    await sleep(300);
+    ok(await js("return document.querySelectorAll('.folder-panel .folder-grid .tile').length === 3"), "the Games folder opens with its three games");
+    await shot("folder");
+    await js("document.querySelector('.folder-panel .folder-h .icon-btn').click()");
+    await sleep(200);
+    await js("const r = [...document.querySelectorAll('.pick-row')].find((l) => l.textContent.includes('Calculator')); r.querySelector('input').click()");
+    ok(await js("return omaphone.config.folders.find((f) => f.id === 'games').items.includes('calculator')"), "a folder takes another app");
+    await shot("folder-edit");
+    await js("const r = [...document.querySelectorAll('.pick-row')].find((l) => l.textContent.includes('Calculator')); r.querySelector('input').click()");
+    ok(await js("return !omaphone.config.folders.find((f) => f.id === 'games').items.includes('calculator')"), "and gives it back");
+    await js("omaphone.closeOverlays(); omaphone.editHome(true)");
+    await sleep(200);
+    await js("document.getElementById('edit-folder').click()");
+    await sleep(300);
+    const id = await js("return omaphone.config.folders.at(-1).id");
+    ok(await js(`return omaphone.config.folders.length === 3 && omaphone.config.pages.some((p) => p.includes('f:${id}')) && !!document.querySelector('.folder-panel .pick-row')`), "+ folder adds a new folder to home and opens it to fill");
+    await js("[...document.querySelectorAll('.folder-panel .chip')].find((b) => b.textContent === 'delete folder').click()");
+    await sleep(250);
+    await js("[...document.querySelectorAll('.sheet-panel .btn')].find((b) => b.textContent === 'delete').click()");
+    await sleep(250);
+    ok(await js(`return omaphone.config.folders.length === 2 && !omaphone.config.pages.some((p) => p.includes('f:${id}'))`), "deleting a folder takes it off home too");
+    await js("omaphone.editHome(false)");
+  }],
   ["shade", async ({ js, shot }) => {
     await js("document.getElementById('bar-clock').click()");
     await sleep(300);
@@ -167,11 +198,11 @@ const STEPS = [
     ok(await js("return document.querySelector('.term-out').textContent.includes('Commands')"), "help lists commands");
     await js("const i = document.querySelector('.term-input'); i.value = 'clear'; i.form.requestSubmit(); i.value = 'fastfetch'; i.form.requestSubmit(); i.blur()");
     await sleep(150);
-    ok(await js("return !!document.querySelector('#ws .ws.on .ws-sq') && document.querySelector('#ws .ws.busy') !== null"), "workspace 1 is busy and on screen");
+    ok(await js("return omaphone.state.cur === 0 && omaphone.state.spaces[0].wins[0].app === 'terminal' && document.getElementById('phone').classList.contains('in-app')"), "the terminal is in workspace 1, on screen");
     await shot("terminal");
   }],
   ["apps", async ({ js, shot }) => {
-    for (const id of ["notes", "calculator", "clock", "weather", "phone", "messages", "themes", "settings", "webapps", "ai", "about"]) {
+    for (const id of ["notes", "calculator", "clock", "weather", "messages", "themes", "settings", "webapps", "ai", "about"]) {
       await js(`omaphone.openApp('${id}')`);
       await sleep(id === "themes" ? 700 : 350);
       ok(await js(`const w = document.querySelector('.win[data-app="${id}"]:not(.away)'); return !!w && w.querySelector('.win-body').children.length > 0`), `${id} opens`);
@@ -182,6 +213,50 @@ const STEPS = [
       await shot(id);
     }
     ok(await js("return omaphone.state.spaces.length === 9"), "nine workspaces at most");
+  }],
+  ["phone", async ({ js, shot }) => {
+    await js("omaphone.openApp('phone')");
+    await sleep(350);
+    const tab = (name) => js(`[...document.querySelectorAll('.win[data-app="phone"] .ph-tab')].find((b) => b.textContent === '${name}').click()`);
+    await tab("Keypad");
+    await js("for (const k of ['5','5','5','0','1','2','3']) [...document.querySelectorAll('.dial-k')].find((b) => b.querySelector('b').textContent === k).click()");
+    ok(await js("return document.querySelector('.dial-num').value === '5550123'"), "keypad types a number");
+    await shot("phone-keypad");
+    await tab("Contacts");
+    await js("document.querySelector('.ct-bar .icon-btn').click()");
+    await sleep(150);
+    await js("const f = document.querySelectorAll('.ct-edit .field'); f[0].value = 'Sam Example'; f[1].value = '555 0123'; [...document.querySelectorAll('.ct-edit .btn')].find((b) => b.textContent.includes('Save')).click()");
+    await sleep(150);
+    ok(await js("return JSON.parse(localStorage.getItem('omaphone.contacts')).length === 1 && document.querySelector('.ct-name').textContent === 'Sam Example'"), "a new contact is saved and shown");
+    await js("[...document.querySelectorAll('.ct-act')].find((b) => b.textContent.includes('Favorite')).click()");
+    await sleep(100);
+    await shot("contact");
+    await tab("Favorites");
+    ok(await js("return document.querySelectorAll('.fav').length === 1"), "the favorite shows under Favorites");
+    await shot("phone-favorites");
+    await tab("Keypad");
+    await js("for (const k of ['5','5','5','0','1','2','3']) [...document.querySelectorAll('.dial-k')].find((b) => b.querySelector('b').textContent === k).click()");
+    ok(await js("return document.querySelector('.dial-who').textContent === 'Sam Example'"), "the keypad shows whose number it is");
+    await js("omaphone.openApp('contacts')");
+    await sleep(300);
+    ok(await js("return document.querySelectorAll('.win[data-app=\"contacts\"] .ct-row').length === 1"), "Contacts opens on the list");
+    await shot("contacts");
+    await js("localStorage.removeItem('omaphone.contacts'); localStorage.removeItem('omaphone.phoneTab')");
+  }],
+  ["camera", async ({ js, shot, until }) => {
+    await js("omaphone.openApp('camera')");
+    ok(await until("document.querySelector('.cam-v')?.videoWidth > 0", 8000), "the camera shows a picture");
+    await js("document.querySelector('.cam-shutter').click()");
+    ok(await until("document.querySelector('.cam-thumb img')", 5000), "a photo is taken and saved");
+    await shot("camera");
+    await js("omaphone.switchTo(-1)");
+    ok(await until("!document.querySelector('.cam-v').srcObject", 3000), "the camera turns off when it's not on screen");
+    await js("omaphone.openApp('photos')");
+    ok(await until("document.querySelector('.ph-cell img')?.naturalWidth > 0", 4000), "Photos shows the photo");
+    await js("document.querySelector('.ph-cell').click()");
+    await sleep(300);
+    ok(await js("return document.querySelector('.ph-one img').naturalWidth > 0"), "a photo opens large");
+    await shot("photos");
   }],
   ["games", async ({ js, shot }) => {
     await js("omaphone.openApp('snake')");
@@ -200,7 +275,7 @@ const STEPS = [
     await shot("bricks");
   }],
   ["tiling", async ({ js, shot }) => {
-    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) w.el.querySelector('.win-b:last-child').click()");
+    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) w.el.querySelector('.win-x').click()");
     await sleep(300);
     ok(await js("return omaphone.state.spaces.length === 0 && omaphone.state.cur === -1 && !document.getElementById('phone').classList.contains('in-app')"), "closing every window goes home");
     await js("omaphone.openApp('terminal'); omaphone.openApp('notes', { split: true }); omaphone.openApp('calculator', { split: true })");
@@ -222,6 +297,15 @@ const STEPS = [
       await shot("theme-" + t);
     }
     ok(await js("return getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().length > 0"), "theme variables set");
+    const icon = "return document.querySelector('#pages img[data-icon=\"omarchy-terminal\"]').src";
+    const paper = await js(icon);
+    await js("omaphone.shell.setConfig({ iconStyle: 'arcade' })");
+    await sleep(300);
+    ok((await js(icon)) !== paper && await js("return [...document.querySelectorAll('img[data-icon]')].every((i) => i.complete && i.naturalWidth > 0)"), "Settings can switch every icon to the arcade style");
+    await shot("icons-arcade");
+    await js("omaphone.shell.setConfig({ iconStyle: 'papercraft' })");
+    await sleep(200);
+    ok((await js(icon)) === paper, "and back to papercraft");
     await js("omaphone.shell.setWallpaper('logo')");
     await sleep(300);
     await shot("wallpaper-logo");
@@ -243,19 +327,25 @@ const STEPS = [
     await shot("banner");
     await js("omaphone.showLock()");
     await sleep(500);
+    ok(await js("return getComputedStyle(document.getElementById('main')).opacity === '0' && getComputedStyle(document.getElementById('banner')).opacity === '0'"),
+      "only the wallpaper shows behind the lock screen");
     await shot("lock");
     await js("omaphone.tryUnlock()");
     await sleep(500);
     ok(await js("return document.getElementById('lock').hidden"), "lock screen unlocks without a PIN");
     // PIN: set 1234 through the real pad, then a wrong PIN must keep it locked and the right one must open it
-    const pin = (keys) => js(`for (const k of ${JSON.stringify([...keys, "⏎"])}) [...document.querySelectorAll(".pin-k")].find((b) => b.textContent === k && b.offsetParent).click()`);
+    // digits, then Enter when the pad has one (choosing a PIN); the lock screen knows the length and opens on the last digit
+    const pin = (keys) => js(`const ks = () => [...document.querySelectorAll(".pin-k")].filter((b) => b.offsetParent);
+      for (const k of ${JSON.stringify([...keys])}) ks().find((b) => b.textContent === k).click();
+      ks().find((b) => b.getAttribute("aria-label") === "Enter")?.click()`);
     await js("omaphone.shell.pinSetup()");
     await sleep(300);
     await pin("1234"); await sleep(150); await pin("1234"); await sleep(400);
     const saved = await js("return JSON.parse(localStorage.getItem('omaphone.pin') || 'null')");
-    ok(saved && /^[0-9a-f]{64}$/.test(saved.hash) && !JSON.stringify(saved).includes("1234"), "PIN is stored only as a salted hash");
+    ok(saved && /^[0-9a-f]{64}$/.test(saved.hash) && !JSON.stringify(saved).includes("1234") && saved.len === 4, "PIN is stored only as a salted hash (and its length)");
     await js("omaphone.showLock()"); await sleep(400);
     await js("omaphone.tryUnlock()"); await sleep(300);
+    ok(await js("return document.querySelectorAll('#lock-pin .pin-dots i').length === 4 && !document.querySelector('#lock-pin .pin-k.eq')"), "the lock screen shows four square dots and no Enter key");
     await pin("0000"); await sleep(400);
     ok(await js("return !document.getElementById('lock').hidden && document.querySelector('#lock-pin .pin-label').textContent === 'Wrong PIN'"), "a wrong PIN keeps the phone locked");
     await shot("lock-pin");
@@ -289,7 +379,7 @@ if (!ONLY || ONLY.has("offline")) {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { if (await js(expr)) return true; } catch { /* page is reloading */ } }
     return false;
   };
-  const booted = "document.readyState === 'complete' && document.querySelectorAll('#ws .ws').length >= 5";
+  const booted = "document.readyState === 'complete' && !!window.omaphone && document.querySelectorAll('.page').length >= 1";
   await S("Page.navigate", { url: BASE + "?sw" });
   ok(await waitFor("return !!navigator.serviceWorker.controller"), "the offline cache installs on the first visit");
   await S("Page.reload");

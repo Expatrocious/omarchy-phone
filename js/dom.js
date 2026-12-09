@@ -11,7 +11,7 @@ export function h(tag, attrs = {}, ...kids) {
     if (k === "class") el.className = v;
     else if (k === "text") el.textContent = v;
     else if (k === "html") el.innerHTML = v; // only ever used with constant SVG strings
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "style" && typeof v === "object") for (const [p, x] of Object.entries(v)) p.startsWith("--") ? el.style.setProperty(p, x) : (el.style[p] = x);
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : v);
   }
@@ -23,15 +23,18 @@ export const btn = (label, onclick, cls = "btn", attrs = {}) => h("button", { cl
 export const ico = (name, cls = "") => h("span", { class: "li " + cls, html: icon(name) });
 export const omarchyMark = (cls = "") => h("span", { class: "oma " + cls, html: OMARCHY_ICON_SVG });
 
-// Pixel app icons are data URLs drawn in the current theme's icon colors; re-colored on theme change.
-let roles = {};
+// App icons are data URLs drawn in the current theme's icon colors and icon style; redrawn on a theme or style change.
+let roles = {}, iconStyle = "papercraft";
 const cache = new Map();
 export function iconSrc(name) {
-  if (!cache.has(name)) cache.set(name, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSVG(name, roles)));
+  if (!cache.has(name)) cache.set(name, iconSrcFor(name, roles, iconStyle));
   return cache.get(name);
 }
-export function setIconRoles(r) {
+/** An icon in any theme's colors and style (theme previews). */
+export const iconSrcFor = (name, r, style = iconStyle) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSVG(name, r, style));
+export function setIconRoles(r, style = iconStyle) {
   roles = r || {};
+  iconStyle = style;
   cache.clear();
   for (const img of document.querySelectorAll("img[data-icon]")) img.src = iconSrc(img.dataset.icon);
 }

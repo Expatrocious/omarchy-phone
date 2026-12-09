@@ -1,16 +1,17 @@
 // Built-in apps. Each app gets a body element and the shell API; user/AI text is always set with
 // textContent (never innerHTML), so imported configs can't inject markup.
-import { h, btn, ico, box, siteIcon, fmtTime } from "./dom.js";
+import { h, btn, ico, box, siteIcon, fmtTime, onLongPress, iconSrcFor } from "./dom.js";
 import { OMARCHY_LOGO_SVG, OMARCHY_ICON_SVG } from "./omarchy-assets.js";
 import { run, complete } from "./terminal.js";
 import { evaluate } from "./calc.js";
-import { allThemes, wallpaperUrl } from "./themes.js";
-import { aiPrompt, widgetPrompt, extractJSON, validateConfig, validateWidget, safeUrl, slug, DEFAULT_PAGES } from "./config.js";
+import { allThemes, wallpaperUrl, themeIconRoles } from "./themes.js";
+import { aiPrompt, widgetPrompt, extractJSON, validateConfig, validateWidget, safeUrl, slug, DEFAULT_PAGES, DEFAULT_DOCK, DEFAULT_FOLDERS } from "./config.js";
 import { APP_META, ASSISTANTS } from "./catalog.js";
-import { store, files, shrinkPhoto } from "./store.js";
+import { store, files, photos, shrinkPhoto } from "./store.js";
 import { wx } from "./widgets.js";
 import { snake, mines, bricks } from "./games.js";
 
+export const APP_VERSION = "3.0";
 const field = (attrs) => h("input", { class: "field", autocomplete: "off", ...attrs });
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const toggle = (label, on, onchange) => h("label", { class: "switch-row" }, h("span", { text: label }),
@@ -270,58 +271,266 @@ function weather(body, shell) {
   show();
 }
 
-// ---------------- Phone ----------------
-function phone(body, shell) {
-  const num = h("input", { class: "dial-num", type: "tel", inputmode: "tel", placeholder: "Enter a number", autocomplete: "tel", "aria-label": "Phone number" });
-  const recentEl = h("div", { class: "list" });
-  const KEYS = [["1", ""], ["2", "abc"], ["3", "def"], ["4", "ghi"], ["5", "jkl"], ["6", "mno"], ["7", "pqrs"], ["8", "tuv"], ["9", "wxyz"], ["*", ""], ["0", "+"], ["#", ""]];
-  const clean = (s) => s.replace(/[^0-9+*#]/g, "");
-  const recents = () => store.get("recent", []);
-  const call = (n = clean(num.value)) => {
+// ---------------- Contacts (kept on this device only; never in the config or an AI prompt) ----------------
+const cleanNum = (s) => String(s || "").replace(/[^0-9+*#]/g, "");
+const people = {
+  all: () => store.get("contacts", []).filter((c) => c && typeof c.name === "string" && typeof c.number === "string"),
+  save: (list) => store.set("contacts", list.slice(0, 500)),
+  byNumber: (n) => { const k = cleanNum(n); return k ? people.all().find((c) => cleanNum(c.number) === k) : null; },
+  put(c) { const list = people.all().filter((x) => x.id !== c.id); people.save([...list, c].sort((a, b) => a.name.localeCompare(b.name))); },
+  del(id) { people.save(people.all().filter((x) => x.id !== id)); },
+};
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() || "#";
+const AV_COLORS = ["--accent", "--green", "--magenta", "--cyan", "--yellow", "--orange", "--red", "--blue"];
+const avatar = (name, cls = "avatar") => {
+  let n = 0;
+  for (const ch of name) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+  return h("span", { class: cls, style: { background: `var(${AV_COLORS[n % AV_COLORS.length]})` }, text: initials(name) });
+};
+const ago = (t) => {
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return m + "m";
+  if (m < 1440) return Math.floor(m / 60) + "h";
+  return new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+};
+
+// ---------------- Phone: favorites, recents, contacts, keypad ----------------
+function phone(body, shell, opts = {}) {
+  let tab = opts.tab || store.get("phoneTab", "keypad");
+  const view = h("div", { class: "ph-view" }), tabs = h("nav", { class: "ph-tabs" });
+  const TABS = [["favorites", "star", "Favorites"], ["recents", "history", "Recents"], ["contacts", "user", "Contacts"], ["keypad", "keypad", "Keypad"]];
+  const calls = () => store.get("calls", null) || store.get("recent", []).map((n) => ({ n, t: Date.now() }));
+  const call = (n) => {
+    n = cleanNum(n);
     if (!n) return shell.toast("Type a number first");
-    store.set("recent", [n, ...recents().filter((x) => x !== n)].slice(0, 10));
-    drawRecent();
+    store.set("calls", [{ n, t: Date.now() }, ...calls()].slice(0, 50));
     shell.dial(n);
+    if (tab === "recents") draw();
   };
-  const drawRecent = () => recentEl.replaceChildren(...(recents().length ? recents().map((n) => h("div", { class: "list-item" }, h("span", { text: n }), h("span", { class: "grow" }),
-    btn(ico("phone"), () => call(n), "icon-btn", { "aria-label": "Call " + n }), btn(ico("chat"), () => shell.openApp("messages", { to: n }), "icon-btn", { "aria-label": "Text " + n })))
-    : [h("div", { class: "muted small", text: "Numbers you call show up here (only on this device)." })]));
-  const pad = h("div", { class: "dial-pad" }, KEYS.map(([k, sub]) => {
-    const b = btn([h("b", { text: k }), h("small", { text: sub })], () => { num.value += k; }, "key dial-k");
-    if (k === "0") b.addEventListener("contextmenu", (e) => { e.preventDefault(); num.value += "+"; });
-    return b;
-  }));
-  body.append(h("div", { class: "dialer" }, num, pad,
-    h("div", { class: "dial-actions" }, h("span"), btn(ico("phone"), () => call(), "dial-call", { "aria-label": "Call" }),
-      btn(ico("backspace"), () => { num.value = num.value.slice(0, -1); }, "icon-btn", { "aria-label": "Delete" })),
-    box("recent", "", recentEl), h("div", { class: "muted small", text: "Calls go through your phone's own Phone app." })));
-  drawRecent();
+  const go = (t) => { tab = t; store.set("phoneTab", t); draw(); };
+
+  function edit(c = { id: "", name: "", number: "", fav: false }, back = () => draw()) {
+    const name = field({ placeholder: "Name", value: c.name, maxlength: 40, autocomplete: "off" });
+    const num = field({ placeholder: "Phone number", value: c.number, type: "tel", inputmode: "tel", maxlength: 24 });
+    let fav = !!c.fav;
+    view.replaceChildren(h("div", { class: "ct-edit" },
+      h("div", { class: "ct-head" }, avatar(c.name || "?", "avatar big"), h("b", { text: c.id ? "Edit contact" : "New contact" })),
+      name, num, toggle("Favorite", fav, (v) => (fav = v)),
+      h("div", { class: "row" }, btn("Cancel", back, "chip"), h("span", { class: "grow" }), btn([ico("check"), " Save"], () => {
+        const n = name.value.trim().replace(/[<>]/g, "").slice(0, 40), number = num.value.trim().replace(/[^0-9+*#() -]/g, "").slice(0, 24);
+        if (!n || !cleanNum(number)) return shell.toast("A contact needs a name and a number");
+        const saved = { id: c.id || Date.now().toString(36), name: n, number, fav };
+        people.put(saved);
+        show(saved);
+      })),
+      h("div", { class: "muted small", text: "Contacts stay on this device. They're not in your config or anything you share with an AI." })));
+    name.focus();
+  }
+  function show(c) {
+    view.replaceChildren(h("div", { class: "ct-card" },
+      h("div", { class: "row ct-top" }, btn([ico("back"), " Back"], () => draw(), "chip"), h("span", { class: "grow" }), btn("Edit", () => edit(c, () => show(c)), "chip")),
+      avatar(c.name, "avatar huge"), h("div", { class: "ct-name", text: c.name }), h("div", { class: "muted", text: c.number }),
+      h("div", { class: "ct-acts" },
+        btn([ico("phone"), h("span", { text: "Call" })], () => call(c.number), "ct-act"),
+        btn([ico("chat"), h("span", { text: "Text" })], () => shell.openApp("messages", { to: c.number }), "ct-act"),
+        btn([ico("star"), h("span", { text: c.fav ? "Unfavorite" : "Favorite" })], () => { c = { ...c, fav: !c.fav }; people.put(c); show(c); }, "ct-act" + (c.fav ? " on" : ""))),
+      btn("Delete contact", () => { people.del(c.id); shell.toast("Contact deleted"); draw(); }, "chip warn")));
+  }
+  const personRow = (c, onTap, extra = null) => h("div", { class: "ct-row" },
+    h("button", { class: "ct-main", type: "button", onclick: onTap }, avatar(c.name), h("span", { class: "ct-txt" }, h("b", { text: c.name }), h("span", { class: "muted small", text: c.number }))),
+    extra);
+  const views = {
+    favorites() {
+      const favs = people.all().filter((c) => c.fav);
+      return favs.length ? h("div", { class: "fav-grid" }, favs.map((c) => h("button", { class: "fav", type: "button", onclick: () => call(c.number), "aria-label": "Call " + c.name },
+        avatar(c.name, "avatar big"), h("span", { class: "fav-n", text: c.name }))))
+        : h("div", { class: "ph-empty muted" }, h("p", { text: "No favorites yet." }), h("p", { class: "small", text: "Open a contact and tap Favorite." }), btn("Contacts", () => go("contacts"), "chip"));
+    },
+    recents() {
+      const list = calls();
+      return list.length ? h("div", { class: "list" }, list.map((r) => {
+        const c = people.byNumber(r.n);
+        return personRow(c || { name: r.n, number: "called from this phone" }, () => call(r.n),
+          h("span", { class: "ct-r" }, h("span", { class: "muted small", text: ago(r.t) }),
+            btn(ico("info"), () => (c ? show(c) : edit({ id: "", name: "", number: r.n, fav: false })), "icon-btn", { "aria-label": c ? "Details" : "Add to contacts" })));
+      }), h("div", { class: "row" }, btn("Clear", () => { store.set("calls", []); store.del("recent"); draw(); }, "chip")))
+        : h("div", { class: "ph-empty muted" }, h("p", { text: "No recent calls." }), h("p", { class: "small", text: "Calls you start here show up on this device." }));
+    },
+    contacts() {
+      const q = field({ placeholder: "Search contacts", type: "search", autocapitalize: "off" });
+      const list = h("div", { class: "list" });
+      const fill = () => {
+        const s = q.value.trim().toLowerCase();
+        const all = people.all().filter((c) => !s || c.name.toLowerCase().includes(s) || cleanNum(c.number).includes(cleanNum(s) || "\u0000"));
+        let letter = "";
+        const kids = [];
+        for (const c of all) {
+          const L = (c.name[0] || "#").toUpperCase();
+          if (L !== letter) { letter = L; kids.push(h("div", { class: "ct-letter", text: L })); }
+          kids.push(personRow(c, () => show(c), c.fav ? h("span", { class: "accent ct-star" }, ico("star")) : null));
+        }
+        list.replaceChildren(...(kids.length ? kids : [h("div", { class: "ph-empty muted" }, h("p", { text: s ? "No match." : "No contacts yet." }))]));
+      };
+      q.addEventListener("input", fill);
+      fill();
+      return h("div", { class: "ct-list" }, h("div", { class: "row ct-bar" }, q, btn([ico("plus")], () => edit(), "icon-btn", { "aria-label": "New contact", title: "New contact" })), list);
+    },
+    keypad() {
+      const num = h("input", { class: "dial-num", type: "tel", inputmode: "tel", placeholder: "", autocomplete: "off", "aria-label": "Phone number" });
+      const who = h("div", { class: "dial-who muted small" });
+      const KEYS = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", ""], ["0", "+"], ["#", ""]];
+      const update = () => {
+        const c = people.byNumber(num.value);
+        who.replaceChildren(c ? h("span", { text: c.name }) : num.value ? btn("Add to contacts", () => edit({ id: "", name: "", number: num.value, fav: false }), "link-btn") : "");
+      };
+      num.addEventListener("input", update);
+      let plusAt = 0;
+      const pad = h("div", { class: "dial-pad" }, KEYS.map(([k, sub]) => {
+        // holding 0 types + (the tap that ends the hold doesn't add a 0 too)
+        const b = btn([h("b", { text: k }), h("small", { text: sub })], () => { if (b.dataset.longpressed) return; num.value += k; update(); shell.sfx("tick"); }, "dial-k");
+        if (k === "0") onLongPress(b, () => { if (Date.now() - plusAt < 900) return; plusAt = Date.now(); num.value += "+"; update(); shell.sfx("tick"); }, 500);
+        return b;
+      }));
+      return h("div", { class: "dialer" }, num, who, pad,
+        h("div", { class: "dial-actions" }, h("span"), btn(ico("phone"), () => call(num.value), "dial-call", { "aria-label": "Call" }),
+          btn(ico("backspace"), () => { num.value = num.value.slice(0, -1); update(); }, "icon-btn", { "aria-label": "Delete" })),
+        h("div", { class: "muted small center dial-note", text: "Calls go through your phone's own Phone app." }));
+    },
+  };
+  function draw() {
+    if (!views[tab]) tab = "keypad";
+    view.replaceChildren(views[tab]());
+    tabs.replaceChildren(...TABS.map(([id, ic, label]) => btn([ico(ic), h("span", { text: label })], () => go(id), "ph-tab" + (id === tab ? " on" : ""), { "aria-current": id === tab ? "page" : null })));
+  }
+  body.append(h("div", { class: "phone-app" }, view, tabs));
+  draw();
 }
 
 // ---------------- Messages ----------------
 function messages(body, shell, opts = {}) {
-  const to = h("input", { class: "field", type: "tel", inputmode: "tel", placeholder: "To: number", autocomplete: "tel", value: opts.to || "" });
-  const msg = h("textarea", { class: "field tall", placeholder: "Message" });
-  const quick = ["On my way", "Running 5 minutes late", "Can I call you back?", "Thank you!", "Sounds good"];
-  const recentEl = h("div", { class: "list" });
-  const recents = () => store.get("smsRecent", []);
-  const send = () => {
-    const n = to.value.replace(/[^0-9+]/g, "");
-    if (!n && !msg.value.trim()) return shell.toast("Add a number or a message");
-    if (n) store.set("smsRecent", [n, ...recents().filter((x) => x !== n)].slice(0, 8));
-    shell.text(n, msg.value);
-    drawRecent();
-  };
-  const drawRecent = () => recentEl.replaceChildren(...recents().map((n) => btn([h("span", { class: "avatar", text: "#" }), h("span", { text: n })], () => { to.value = n; msg.focus(); }, "list-item")));
-  const gm = shell.config.webApps.find((a) => /messages\.google\.com/.test(a.url));
-  body.append(h("div", { class: "messages" },
-    box("new message", "", to, msg, h("div", { class: "row wrap" }, quick.map((q) => btn(q, () => { msg.value = msg.value ? msg.value + " " + q : q; }, "chip"))),
-      h("div", { class: "row" }, h("span", { class: "grow" }), btn([ico("send"), " send in Messages"], send))),
-    box("recent", "", recentEl),
-    h("div", { class: "muted small", text: "A web page can't send texts by itself, so this opens your phone's Messages app with the text filled in." }),
-    gm ? btn("Google Messages for Web ↗", () => shell.openWeb(gm.url), "chip") : null));
-  drawRecent();
-  if (!recents().length) recentEl.closest(".box").hidden = true;
+  const wrap = h("div", { class: "messages" });
+  body.append(wrap);
+  const threads = () => store.get("smsRecent", []);
+  const nameOf = (n) => people.byNumber(n)?.name || n;
+  function list() {
+    const t = threads();
+    wrap.replaceChildren(
+      h("div", { class: "row" }, h("b", { class: "grow", text: "Conversations" }), btn([ico("edit"), " New"], () => compose(""), "chip")),
+      t.length ? h("div", { class: "list" }, t.map((n) => h("button", { class: "ct-row ct-main", type: "button", onclick: () => compose(n) },
+        avatar(nameOf(n)), h("span", { class: "ct-txt" }, h("b", { text: nameOf(n) }), h("span", { class: "muted small", text: nameOf(n) === n ? "" : n })))))
+        : h("div", { class: "ph-empty muted" }, h("p", { text: "No messages yet." }), h("p", { class: "small", text: "Start one with New. It opens in your phone's Messages app, ready to send." })),
+      h("div", { class: "muted small", text: "A web page can't send texts by itself, so Send opens your phone's Messages app with the text filled in." }));
+  }
+  function compose(to) {
+    const toEl = field({ type: "tel", inputmode: "tel", placeholder: "To: number or contact", value: to, list: "msg-people", autocomplete: "off" });
+    const dl = h("datalist", { id: "msg-people" }, people.all().map((c) => h("option", { value: c.number, text: c.name })));
+    const msg = h("textarea", { class: "field tall", placeholder: "Message" });
+    const quick = ["On my way", "Running 5 minutes late", "Can I call you back?", "Thank you!", "Sounds good"];
+    const send = () => {
+      const n = cleanNum(toEl.value);
+      if (!n && !msg.value.trim()) return shell.toast("Add a number or a message");
+      if (n) store.set("smsRecent", [n, ...threads().filter((x) => x !== n)].slice(0, 20));
+      shell.text(n, msg.value);
+    };
+    const c = people.byNumber(to);
+    wrap.replaceChildren(
+      h("div", { class: "row" }, btn([ico("back"), " All"], list, "chip"), h("span", { class: "grow" }), c ? h("b", { text: c.name }) : null),
+      toEl, dl, msg,
+      h("div", { class: "row wrap" }, quick.map((q) => btn(q, () => { msg.value = msg.value ? msg.value + " " + q : q; }, "chip"))),
+      h("div", { class: "row" }, h("span", { class: "grow" }), btn([ico("send"), " Send"], send)));
+    (to ? msg : toEl).focus();
+  }
+  if (opts.to) compose(opts.to); else list();
+}
+
+// ---------------- Camera ----------------
+function camera(body, shell) {
+  const video = h("video", { class: "cam-v", autoplay: true, playsinline: true, muted: true });
+  video.muted = true;
+  const msg = h("div", { class: "cam-msg" }), flash = h("div", { class: "cam-flash" });
+  const thumb = h("button", { class: "cam-thumb", type: "button", "aria-label": "Open Photos", onclick: () => shell.openApp("photos") });
+  let stream = null, starting = false, facing = store.get("camFacing", "environment"), thumbUrl = null, gone = false;
+  const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; };
+  async function start() {
+    if (stream || starting || gone) return;
+    if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = "This browser can't open the camera here. It needs the https:// version of the app."; return; }
+    starting = true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      if (gone || !shell.visible()) { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s;
+      video.srcObject = s;
+      video.classList.toggle("mirror", facing === "user");
+      msg.textContent = "";
+    } catch (e) {
+      msg.textContent = e?.name === "NotAllowedError" ? "Camera access is off for this app. Allow it in your browser's settings, then come back." : "No camera found.";
+    } finally { starting = false; }
+  }
+  async function drawThumb() {
+    const [p] = await photos.all();
+    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+    thumbUrl = p ? URL.createObjectURL(p.blob) : null;
+    thumb.replaceChildren(p ? h("img", { src: thumbUrl, alt: "" }) : ico("image"));
+  }
+  async function shoot() {
+    if (!stream || !video.videoWidth) return shell.toast("The camera isn't ready");
+    const c = document.createElement("canvas");
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    const ctx = c.getContext("2d");
+    if (facing === "user") { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, 0, 0);
+    flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
+    shell.sfx("pop");
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+    if (!blob) return shell.toast("Couldn't take that photo");
+    await photos.add(blob);
+    drawThumb();
+  }
+  const flip = () => { facing = facing === "user" ? "environment" : "user"; store.set("camFacing", facing); stop(); start(); };
+  body.append(h("div", { class: "cam" }, h("div", { class: "cam-stage" }, video, msg, flash),
+    h("div", { class: "cam-bar" }, thumb, btn(h("i"), shoot, "cam-shutter", { "aria-label": "Take a photo" }), btn(ico("flip"), flip, "cam-flip", { "aria-label": "Switch camera" }))));
+  // The camera only runs while it's on screen: switching away turns it off (and its light)
+  const iv = setInterval(() => { if (shell.visible()) start(); else if (stream) stop(); }, 600);
+  start();
+  drawThumb();
+  return () => { gone = true; clearInterval(iv); stop(); if (thumbUrl) URL.revokeObjectURL(thumbUrl); };
+}
+
+// ---------------- Photos ----------------
+function photosApp(body, shell) {
+  const wrap = h("div", { class: "photos" });
+  body.append(wrap);
+  let urls = [];
+  const free = () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; };
+  const url = (b) => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+  const file = (p) => new File([p.blob], `photo-${new Date(p.t).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jpg`, { type: "image/jpeg" });
+  async function grid() {
+    free();
+    const all = await photos.all();
+    wrap.replaceChildren(all.length
+      ? h("div", { class: "ph-grid" }, all.map((p) => h("button", { class: "ph-cell", type: "button", "aria-label": "Photo from " + new Date(p.t).toLocaleString(), onclick: () => one(p) },
+        h("img", { src: url(p.blob), alt: "", loading: "lazy" }))))
+      : h("div", { class: "ph-empty muted" }, h("p", { text: "No photos yet." }), h("p", { class: "small", text: "Photos you take with Camera stay on this device until you share or save them." }),
+        btn([ico("camera"), " Camera"], () => shell.openApp("camera"), "chip")));
+  }
+  function one(p) {
+    const save = () => { const a = h("a", { href: url(p.blob), download: file(p).name }); a.click(); };
+    const share = async () => {
+      const f = file(p);
+      if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} } else save();
+    };
+    wrap.replaceChildren(h("div", { class: "ph-one" },
+      h("img", { src: url(p.blob), alt: "" }),
+      h("div", { class: "muted small center", text: new Date(p.t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) }),
+      h("div", { class: "row wrap" }, btn([ico("back"), " All"], grid, "chip"), h("span", { class: "grow" }),
+        btn([ico("share"), " Share"], share, "chip"), btn([ico("download"), " Save"], save, "chip"),
+        btn([ico("image"), " Wallpaper"], async () => { await files.set("wallpaper", await shrinkPhoto(p.blob)); shell.setWallpaper("photo"); shell.toast("Wallpaper set"); }, "chip"),
+        btn(ico("trash"), async () => { await photos.del(p.id); shell.toast("Deleted"); grid(); }, "chip warn", { "aria-label": "Delete" }))));
+  }
+  grid();
+  return free;
 }
 
 // ---------------- Themes ----------------
@@ -339,10 +548,13 @@ function themes(body, shell) {
     const card = (t) => {
       const sw = ["red", "yellow", "green", "blue", "magenta", "accent"].map((k) => h("i", { style: { background: t.colors[k] } }));
       const bg = t.wallpapers[0] ? { backgroundImage: `url("${wallpaperUrl(t.wallpapers[0].file, true)}")` } : {};
-      return h("button", { class: "theme-card" + (t.id === c.theme ? " on" : ""), type: "button", "aria-label": t.name,
-        style: { ...bg, backgroundColor: t.colors.background, color: t.colors.foreground, borderColor: t.id === c.theme ? t.colors.accent : t.colors.muted },
+      const roles = themeIconRoles(t), ic = (n) => h("img", { class: "tc-ic", src: iconSrcFor(n, roles, c.iconStyle), alt: "" });
+      return h("button", { class: "theme-card" + (t.id === c.theme ? " on" : ""), type: "button", "aria-label": t.name, "aria-pressed": t.id === c.theme ? "true" : "false",
+        style: { ...bg, backgroundColor: t.colors.background, color: t.colors.foreground, "--tc-accent": t.colors.accent },
         onclick: () => { shell.setTheme(t.id); draw(); } },
+      h("span", { class: "tc-bar", style: { background: t.colors.background, color: t.colors.foreground } }, h("span", { class: "tc-dot", style: { background: t.colors.accent } }), h("span", { text: "9:41" })),
       t.wallpapers[0] ? null : h("span", { class: "tc-logo", html: OMARCHY_LOGO_SVG, style: { color: t.colors.accent } }),
+      h("span", { class: "tc-icons" }, ["omarchy-terminal", "camera", "omawrite", "settings"].map(ic)),
       h("span", { class: "tc-foot", style: { background: t.colors.background } }, h("span", { class: "tc-name", text: t.name }), h("span", { class: "swatches" }, sw)));
     };
     const strip = h("div", { class: "theme-strip" }, Object.values(all).map(card));
@@ -387,20 +599,22 @@ function settings(body, shell) {
   } });
   function draw() {
     const c = shell.config;
-    const dockOptions = [["", "(empty)"], ...APP_META.map((a) => [a.id, a.name]), ...c.webApps.map((a) => ["web:" + a.id, a.name + " (web)"])];
+    const dockOptions = [["", "(empty)"], ...c.folders.map((f) => ["f:" + f.id, f.name + " (folder)"]), ...APP_META.map((a) => [a.id, a.name]),
+      ...c.webApps.map((a) => ["web:" + a.id, a.name + " (web)"])];
     const name = (key) => field({ value: c[key], maxlength: 20, onchange: (e) => { shell.setConfig({ [key]: e.target.value.trim() }); draw(); } });
     wrap.replaceChildren(
       box("you", "", h("label", { class: "select-row" }, h("span", { text: "user" }), name("user")), h("label", { class: "select-row" }, h("span", { text: "host" }), name("host"))),
       box("home screen", "",
         h("div", { class: "row wrap" }, btn([ico("edit"), " edit home"], () => shell.editHome(), "chip"), btn([ico("widget"), " add a widget"], () => shell.widgetSheet(), "chip"),
-          btn("reset layout", () => { shell.setConfig({ pages: DEFAULT_PAGES }); shell.toast("Home screens reset"); }, "chip warn")),
+          btn("reset layout", () => { shell.setConfig({ pages: DEFAULT_PAGES, dock: DEFAULT_DOCK, folders: DEFAULT_FOLDERS }); shell.toast("Home screens reset"); draw(); }, "chip warn")),
         ...[0, 1, 2, 3, 4].map((i) => select(`dock ${i + 1}`, c.dock[i] || "", dockOptions, (v) => {
           const d = [...c.dock];
           d[i] = v;
           shell.setConfig({ dock: d.filter(Boolean) });
           draw();
         }))),
-      box("look", "", toggle("24-hour clock", c.clock24, (v) => shell.setConfig({ clock24: v })), h("div", { class: "row" }, btn([ico("palette"), " themes & wallpaper"], () => shell.openApp("themes"), "chip"))),
+      box("look", "", select("app icons", c.iconStyle, [["papercraft", "Papercraft"], ["arcade", "Arcade (pixel)"]], (v) => shell.setConfig({ iconStyle: v })),
+        toggle("24-hour clock", c.clock24, (v) => shell.setConfig({ clock24: v })), h("div", { class: "row" }, btn([ico("palette"), " themes & wallpaper"], () => shell.openApp("themes"), "chip"))),
       box("search", "", select("ask", c.assistant, Object.entries(ASSISTANTS).map(([k, a]) => [k, a.name]), (v) => shell.setConfig({ assistant: v })),
         h("div", { class: "muted small", text: "Search shows your apps first. Anything else becomes a question for this assistant, opened on its own site." })),
       box("lock & screensaver", "",
@@ -417,9 +631,32 @@ function settings(body, shell) {
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       }, "chip"), btn([ico("upload"), " import"], () => file.click(), "chip"), btn("reset to stock", () => shell.reset(), "chip warn")), file,
-      h("div", { class: "muted small", text: "Your config is the look and layout. Notes, scores and your PIN stay on this device and aren't in it." })));
+      h("div", { class: "muted small", text: "Your config is the look and layout. Notes, contacts, photos, scores and your PIN stay on this device and aren't in it." })),
+      box("about this phone", "", aboutList(shell)));
   }
   draw();
+}
+
+/** Settings > About: what this device and browser share about themselves (nothing is sent anywhere). */
+function aboutList(shell) {
+  const ua = navigator.userAgent;
+  const ios = ua.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))? like Mac/), android = ua.match(/Android ([\d.]+)/);
+  const system = ios ? `iOS ${ios[1]}.${ios[2]}${ios[3] ? "." + ios[3] : ""}` : android ? `Android ${android[1]}` : /Mac OS X/.test(ua) ? "macOS"
+    : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "unknown";
+  const browser = /EdgA?\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? (/Chromium/.test(ua) ? "Chromium" : "Chrome") : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "a browser";
+  const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const storage = h("span", { text: "…" });
+  navigator.storage?.estimate?.().then(({ usage = 0, quota = 0 }) => {
+    const mb = (b) => (b / 1048576 < 1 ? "<1 MB" : Math.round(b / 1048576) + " MB");
+    storage.textContent = quota ? `${mb(usage)} used of ${quota > 2 ** 30 ? (quota / 2 ** 30).toFixed(1) + " GB" : mb(quota)}` : mb(usage) + " used";
+  }).catch(() => { storage.textContent = "not shared"; });
+  if (!navigator.storage?.estimate) storage.textContent = "not shared";
+  const rows = [["device", shell.device()], ["system", system], ["browser", browser + (standalone ? " · home screen app" : "")],
+    ["screen", `${screen.width}×${screen.height} @${Math.round(devicePixelRatio * 100) / 100}x`],
+    ["memory", navigator.deviceMemory ? `${navigator.deviceMemory} GB or more` : "not shared"], ["storage", storage],
+    ["version", "Omarchy-style Phone " + APP_VERSION], ["theme", shell.theme.name], ["icons", shell.config.iconStyle], ["uptime", shell.uptime()],
+    ["battery", shell.battery() || "not shared"]];
+  return h("div", { class: "kv" }, rows.map(([k, v]) => h("div", { class: "kv-row" }, h("span", { class: "muted", text: k }), typeof v === "string" ? h("span", { text: v }) : v)));
 }
 
 // ---------------- Web apps ----------------
@@ -505,22 +742,23 @@ function about(body, shell) {
   const li = (a, b) => h("li", {}, h("b", { class: "accent", text: a }), " " + b);
   body.append(h("div", { class: "about" },
     h("div", { class: "about-logo", html: OMARCHY_LOGO_SVG }),
-    h("p", { class: "center", text: "Omarchy-style Phone · 2.0" }),
+    h("p", { class: "center", text: "Omarchy-style Phone · " + APP_VERSION }),
     h("p", { class: "muted small center", text: "An unofficial, open-source fan build. Not affiliated with or endorsed by Omarchy, DHH or 37signals." }),
     !standalone ? box("put it on your home screen", "", h("p", { text: isIOS() ? "In Safari: tap Share, then Add to Home Screen." : "In Chrome: menu ⋮, then Install app (or Add to Home screen)." })) : null,
     box("getting around", "", h("ul", {},
       li("Omarchy icon", "(top left): the menu, like Super + Alt + Space."),
-      li("Numbers", "in the top bar: your open workspaces. Tap to jump."),
-      li("Pull down", "on the top bar (or tap its right side): quick settings and notifications."),
-      li("Swipe up", "on home or tap search: every app, or ask your AI."),
-      li("Bottom bar", "◁ back, □ home, ▯▯ recent apps. Swipe it sideways to change workspace."),
-      li("Hold", "an empty spot on home: edit it, add widgets."),
-      li("⊟", "in a window: open a second app beside it (tiling, up to 3)."),
-      li("Keys", "Ctrl+Space search, Alt+1-9 workspaces, Esc back."))),
-    box("privacy", "", h("p", { class: "small", text: "Everything stays in this browser on this device. Weather sends only the place you pick to Open-Meteo. Web apps open on their own sites. Their icons load from those sites, or from Google's and DuckDuckGo's icon servers when a site has none." })),
-    box("credits", "", h("p", { class: "small", text: "Logo, themes, wallpapers and app icons: Omarchy by David Heinemeier Hansson and contributors (MIT). Font: JetBrains Mono (SIL OFL 1.1). Ideas from the Omamobile community project and the people running Omarchy on real phones. Weather: Open-Meteo." })),
+      li("Pull down", "on the status bar (or tap the time or the icons): quick settings and notifications."),
+      li("Search", "(or swipe up on home): every app, or ask your AI."),
+      li("Bottom bar", "‹ back, the bar in the middle goes home (hold it for recent apps), ▯▯ recent apps. Swipe it sideways to change workspace."),
+      li("Folders", "tap one to open it, the pencil to rename it or pick its apps."),
+      li("Hold", "an empty spot on home: move or remove things, add widgets, folders and pages."),
+      li("⊟", "in an app's title bar: open a second app beside it (tiling, up to 3)."),
+      li("Keys", "Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back."))),
+    box("privacy", "", h("p", { class: "small", text: "Everything stays in this browser on this device: settings, notes, contacts and photos. Weather sends only the place you pick to Open-Meteo. Web apps open on their own sites. Their icons load from those sites, or from Google's and DuckDuckGo's icon servers when a site has none." })),
+    box("credits", "", h("p", { class: "small", text: "Logo, themes, wallpapers and the papercraft and arcade app icons: Omarchy by David Heinemeier Hansson and contributors (MIT). Font: JetBrains Mono (SIL OFL 1.1). Ideas from the Omamobile community project and the people running Omarchy on real phones. Weather: Open-Meteo." })),
     h("div", { class: "row wrap" }, btn("source on GitHub ↗", () => shell.openWeb("https://github.com/Expatrocious/omarchy-phone"), "chip"),
       btn("omarchy.org ↗", () => shell.openWeb("https://omarchy.org/"), "chip"))));
 }
 
-export const MOUNTS = { terminal, notes, calculator, clock, weather, phone, messages, snake, mines, bricks, themes, settings, webapps, ai, about };
+export const MOUNTS = { terminal, notes, calculator, clock, weather, phone, messages, contacts: (b, s, o) => phone(b, s, { ...o, tab: "contacts" }),
+  camera, photos: photosApp, snake, mines, bricks, themes, settings, webapps, ai, about };

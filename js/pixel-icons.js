@@ -1,6 +1,9 @@
-// App icons. Omarchy's own apps use Omarchy's arcade icons (js/omarchy-assets.js); the rest are drawn here
-// on the same 16x16 grid of 28-unit pixels and in the same color roles, so every theme recolors them alike.
-import { ARCADE } from "./omarchy-assets.js";
+// App icons, in two styles like Omarchy's own icon sets: "papercraft" (the default) and "arcade" (pixel art).
+// Omarchy's own apps use Omarchy's icons (js/omarchy-assets.js); the phone's other apps are drawn in
+// js/paper-icons.js and here, on the arcade set's 16x16 grid of 28-unit pixels, in the same color roles,
+// so every theme recolors them alike.
+import { ARCADE, PAPERCRAFT } from "./omarchy-assets.js";
+import { PAPER_ICONS } from "./paper-icons.js";
 
 const ROLE = { m: "icon_main", e: "icon_main_end", k: "icon_mark", p: "icon_paper", b: "icon_body", g: "icon_edge", i: "icon_ink",
   s: "icon_shadow", r: "icon_red", o: "icon_orange" };
@@ -99,6 +102,16 @@ const DRAW = {
     d.rect(2, 6, 4, 1, "m"); d.rect(7, 6, 3, 1, "r"); d.rect(11, 6, 3, 1, "o");
     d.rect(7, 9, 2, 2, "p"); d.rect(5, 12, 6, 1, "m");
   },
+  camera: (d) => {
+    d.rect(1, 5, 14, 9, "m"); d.rect(5, 3, 6, 2, "m"); d.rect(2, 4, 2, 1, "b");
+    d.disc(8, 9.5, 3.5, "p"); d.disc(8, 9.5, 2.3, "b"); d.px(7, 8, "p"); d.rect(12, 6, 2, 1, "p");
+    d.outline();
+  },
+  contacts: (d) => {
+    d.rect(2, 1, 12, 14, "p"); d.disc(8, 6, 3.2, "m"); d.rect(7, 4, 2, 2, "p"); d.rect(6, 7, 4, 1, "p");
+    d.rect(4, 11, 8, 1, "i"); d.rect(5, 13, 6, 1, "i"); d.rect(11, 0, 2, 3, "k");
+    d.outline();
+  },
   pet: (d) => {
     d.rect(3, 4, 10, 9, "m"); d.clear(3, 4); d.clear(12, 4); d.rect(4, 13, 2, 1, "m"); d.rect(10, 13, 2, 1, "m");
     d.px(4, 2, "k"); d.px(5, 3, "k"); d.px(11, 2, "k"); d.px(10, 3, "k");
@@ -109,11 +122,13 @@ const DRAW = {
 
 export const PIXEL = Object.fromEntries(Object.entries(DRAW).map(([name, draw]) => [name, toSVG(grid(draw))]));
 
-/** Every app icon template (Omarchy's arcade ones and ours), with {{icon_role}} placeholders. */
-export const ICON_TEMPLATES = { ...ARCADE, ...PIXEL };
+export const ICON_STYLES = ["papercraft", "arcade"];
+/** Every app icon template per style (Omarchy's and ours), with {{icon_role}} placeholders. */
+export const ICON_SETS = { papercraft: { ...PAPERCRAFT, ...PAPER_ICONS }, arcade: { ...ARCADE, ...PIXEL } };
 
-/** A ready SVG string in the given colors (from iconRoles). */
-export function iconSVG(name, roles) {
-  const t = ICON_TEMPLATES[name] || ICON_TEMPLATES.omarchy;
+/** A ready SVG string in the given colors (from themeIconRoles). A name missing from a style falls back to the other style. */
+export function iconSVG(name, roles, style = "papercraft") {
+  const set = ICON_SETS[style] || ICON_SETS.papercraft, other = ICON_SETS[style === "arcade" ? "papercraft" : "arcade"];
+  const t = set[name] || other[name] || set.omarchy;
   return t.replace(/\{\{(\w+)\}\}/g, (_, k) => roles[k] || "#888888");
 }

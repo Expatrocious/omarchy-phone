@@ -2,14 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { validateConfig, validateWidget, DEFAULT_CONFIG, DEFAULT_PAGES, aiPrompt, widgetPrompt, extractJSON, safeUrl, itemSize } from "../js/config.js";
+import { validateConfig, validateWidget, DEFAULT_CONFIG, DEFAULT_PAGES, DEFAULT_DOCK, DEFAULT_FOLDERS, aiPrompt, widgetPrompt, extractJSON, safeUrl, itemSize } from "../js/config.js";
 import { dwindle, fuzzyScore, packPage } from "../js/layout.js";
 import { evaluate } from "../js/calc.js";
 import { run, complete } from "../js/terminal.js";
 import { allThemes, getTheme, completePalette, resolveWallpaper, themeVars, REQUIRED_KEYS, PALETTE_KEYS } from "../js/themes.js";
 import { OMARCHY_THEMES, THEME_ORDER } from "../js/omarchy-themes.js";
 import { iconRoles } from "../js/icon-palette.js";
-import { ICON_TEMPLATES, iconSVG } from "../js/pixel-icons.js";
+import { ICON_SETS, ICON_STYLES, iconSVG } from "../js/pixel-icons.js";
+import { PAPERCRAFT } from "../js/omarchy-assets.js";
 import { APP_META, WIDGET_META } from "../js/catalog.js";
 import * as G from "../js/games-core.js";
 
@@ -96,18 +97,39 @@ test("home pages: unknown items dropped, overflow spills to a new page, at most 
   for (const p of DEFAULT_PAGES) assert.ok(packPage(p.map(itemSize(base()))).every(Boolean));
 });
 
-test("a v1 config migrates: favorites become a page, the old look is dropped", () => {
-  const v1 = { version: 1, theme: "jade", radius: 12, gaps: 10, border: 3, workspaces: 4, favorites: ["terminal", "web:gmail", "web:nope"], user: "sam",
-    customThemes: [{ id: "sunset", name: "Sunset", bg: "#101010", surface: "#202020", fg: "#eeeeee", muted: "#888888", accent: "#ff8800", alt: "#cc66ff", green: "#66cc66", red: "#ff4444", yellow: "#ffcc00" }],
-    webApps: base().webApps };
-  const { config } = validateConfig(v1);
-  assert.equal(config.version, 2);
-  assert.equal(config.theme, "jade-horse");
-  assert.equal(config.radius, 0);
-  assert.equal(config.user, "sam");
-  assert.deepEqual(config.pages[config.pages.length - 1], ["a:terminal", "a:web:gmail"]);
-  assert.equal(config.customThemes[0].id, "sunset");
-  assert.equal("favorites" in config || "workspaces" in config, false);
+test("folders: apps and web apps only, on pages and in the dock as f:<id>, bad ones dropped", () => {
+  const { config } = validateConfig({ ...base(),
+    folders: [{ id: "work", name: "<b>Work</b> stuff that is far too long", items: ["terminal", "web:gmail", "web:nope", "f:games", "rm -rf", "terminal"] },
+      { id: "work", name: "Twin", items: [] }, { name: "No Id", items: ["notes"] }, { id: "", name: "" }],
+    pages: [["f:work", "f:ghost", "a:notes"]], dock: ["f:work", "f:ghost", "phone", "phone"] });
+  assert.deepEqual(config.folders, [{ id: "work", name: "bWork/b stuff th", items: ["terminal", "web:gmail"] }, { id: "no-id", name: "No Id", items: ["notes"] }]);
+  assert.deepEqual(config.pages, [["f:work", "a:notes"]]);
+  assert.deepEqual(config.dock, ["f:work", "phone"]);
+  assert.deepEqual(itemSize(config)("f:work"), [1, 1]);
+  // the stock dock is Messages, two folders and Settings, and every stock folder item is real
+  assert.deepEqual(base().dock, DEFAULT_DOCK);
+  assert.deepEqual(validateConfig(base()).config.folders, DEFAULT_FOLDERS);
+  assert.equal(validateConfig({ ...base(), folders: Array(20).fill(0).map((_, i) => ({ id: "f" + i, items: Array(30).fill("notes") })) }).config.folders.length, 12);
+});
+
+test("a phone still on the version 2 stock layout gets the new one; a changed layout is kept; version 1 is gone", () => {
+  const v2 = { ...base(), version: 2, theme: "nord", dock: ["phone", "messages", "terminal", "notes"],
+    pages: [["w:fetch", "w:weather", "a:snake", "a:themes", "a:ai", "a:settings"], ["w:clock", "w:pet", "w:calendar", "w:toggles"],
+      ["w:games", "a:mines", "a:bricks", "a:calculator", "a:clock", "w:life", "w:note", "a:weather", "a:webapps", "a:about", "a:web:claude"]] };
+  delete v2.folders;
+  delete v2.iconStyle;
+  const { config } = validateConfig(v2);
+  assert.equal(config.version, 3);
+  assert.equal(config.theme, "nord");
+  assert.deepEqual(config.pages, DEFAULT_PAGES);
+  assert.deepEqual(config.dock, DEFAULT_DOCK);
+  assert.equal(config.iconStyle, "papercraft");
+  const mine = validateConfig({ ...v2, pages: [["a:notes"]], dock: ["notes"] }).config;
+  assert.deepEqual([mine.pages, mine.dock], [[["a:notes"]], ["notes"]]);
+  // a version 1 config is no longer translated: its old keys are simply dropped
+  const v1 = validateConfig({ version: 1, favorites: ["terminal"], workspaces: 4, theme: "nord" }).config;
+  assert.equal("favorites" in v1 || "workspaces" in v1, false);
+  assert.deepEqual(v1.pages, DEFAULT_PAGES);
 });
 
 test("custom widgets: every kind checks its fields", () => {
@@ -130,6 +152,7 @@ test("custom widgets: every kind checks its fields", () => {
 test("AI round trip: prompt contains config, reply JSON is extracted", () => {
   const p = aiPrompt(base(), "make it pink");
   assert.ok(p.includes('"theme": "tokyo-night"') && p.includes("make it pink") && p.includes("catppuccin-latte"));
+  assert.ok(p.includes('"f:<folder id>"') && p.includes("iconStyle") && p.includes('"papercraft"'));
   assert.ok(widgetPrompt("a countdown to summer").includes("a countdown to summer"));
   const reply = "Sure!\n```json\n" + JSON.stringify({ ...base(), theme: "rose-pine" }) + "\n```";
   assert.equal(validateConfig(extractJSON(reply)).config.theme, "rose-pine");
@@ -207,7 +230,8 @@ test("terminal tab completion", () => {
   const many = complete("theme c", c);
   assert.ok(many.options.includes("catppuccin") && many.options.includes("catppuccin-latte"));
   assert.equal(many.line, "theme catppuccin");
-  assert.deepEqual(complete("open ca", c), { line: "open calculator ", options: [] });
+  assert.deepEqual(complete("open calc", c), { line: "open calculator ", options: [] });
+  assert.deepEqual(complete("open ca", c).options, ["calculator", "camera"]);
 });
 
 // ---------------- icons ----------------
@@ -222,13 +246,25 @@ test("app icon colors match Omarchy's own omarchy-theme-icon-palette for every t
   assert.ok(checked > 200);
 });
 
-test("every app has an icon that renders with no leftover placeholders", () => {
+test("every app has an icon in both styles that renders with no leftover placeholders", () => {
   const roles = iconRoles(OMARCHY_THEMES["tokyo-night"].colors, "dark");
-  for (const a of APP_META) {
-    assert.ok(ICON_TEMPLATES[a.icon], a.icon);
-    const svg = iconSVG(a.icon, roles);
-    assert.ok(svg.startsWith("<svg") && !svg.includes("{{"), a.icon);
+  assert.deepEqual(ICON_STYLES, ["papercraft", "arcade"]);
+  for (const style of ICON_STYLES) {
+    for (const a of APP_META) {
+      assert.ok(ICON_SETS[style][a.icon], `${style} ${a.icon}`);
+      const svg = iconSVG(a.icon, roles, style);
+      assert.ok(svg.startsWith("<svg") && !svg.includes("{{") && !svg.includes("#888888"), `${style} ${a.icon}`);
+    }
   }
+  // Omarchy's own apps keep Omarchy's own papercraft drawings; ids inside one icon are unique
+  for (const n of ["omarchy", "omarchy-terminal", "omacalc", "omawrite", "omaview"]) assert.equal(ICON_SETS.papercraft[n], PAPERCRAFT[n]);
+  for (const [n, svg] of Object.entries(ICON_SETS.papercraft)) {
+    const ids = [...svg.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, n);
+    for (const [, ref] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(ref), `${n} uses #${ref}`);
+  }
+  assert.equal(validateConfig({ ...base(), iconStyle: "neon" }).config.iconStyle, "papercraft");
+  assert.equal(validateConfig({ ...base(), iconStyle: "arcade" }).config.iconStyle, "arcade");
 });
 
 // ---------------- games ----------------

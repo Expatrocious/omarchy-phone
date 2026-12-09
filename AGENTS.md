@@ -7,7 +7,7 @@ This repo is a no-build, dependency-free web app (ES modules). Keep it that way:
 ```bash
 python3 -m http.server 8000     # open http://localhost:8000 at a phone-sized viewport (390x844)
 node --test tests/              # must pass before every commit
-node tools/e2e.mjs              # headless Chromium at 375x667, 390x844, 430x932, then offline and a staged update; must pass too
+node tools/e2e.mjs              # headless Chromium at 375x553, 375x667, 390x844, 430x932, then offline and a staged update; must pass too
 node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # screenshots for a look
 ```
 
@@ -18,6 +18,8 @@ node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # sc
 - **Never use `innerHTML` with user, config or AI text.** Use the `h()` helper's `text:` attribute. `html:` is only for constant SVG strings (`icons.js`, `omarchy-assets.js`).
 - **Every config change goes through `validateConfig()`** (`js/config.js`). A new setting goes in `DEFAULT_CONFIG`, is validated and clamped there, is described in `aiPrompt()`, and gets a test.
 - Links in config stay `https://` only (`safeUrl`). The `tel:` and `sms:` actions are hard-coded, not configurable.
+- Contacts (`store` key `contacts`), call history and camera photos (IndexedDB store `photos`) stay on the device: never put them in the config, an export or an AI prompt.
+- Home items: pages hold `a:<app>`, `a:web:<id>`, `w:<widget>`, `c:<custom widget>` and `f:<folder>`; the dock holds app ids, `web:<id>` and `f:<folder>`. Folders (`config.folders`) hold apps and web apps only.
 - No eval, no `new Function`, no remote scripts. The calculator has its own parser.
 - Read config through `shell.config` every time (it's a live getter); don't keep a copy.
 - Colors only through the theme variables (`--bg --bg-dark --bg-darker --bg-light --fg --fg-dim --fg-light --fg-bright --muted --sel --accent --on-accent --red --orange --yellow --green --cyan --blue --magenta --brown`), so all 23 themes work, including the light ones (Catppuccin Latte, Flexoki Light). Canvas code reads them with `cssVar()` and redraws on `shell.onTheme()`.
@@ -30,7 +32,7 @@ node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # sc
 
 1. In `js/apps.js`, write `function myApp(body, shell, opts) { ... }`. Build the UI into `body` with `h()`; return a cleanup function if you start timers or listeners. Add it to `MOUNTS`.
 2. In `js/catalog.js`, add `{ id: "myapp", name: "My App", short: "Mine", icon: "<icon>" }` to `APP_META` (`game: true` puts it under games).
-3. The icon is a template name: one of Omarchy's arcade icons (`ARCADE` in `omarchy-assets.js`) or a pixel icon you draw in `js/pixel-icons.js` (`DRAW`), colored by the theme's icon roles.
+3. The icon is a template name that must exist in both icon styles (a test checks it): papercraft (Omarchy's `PAPERCRAFT` in `omarchy-assets.js`, or one you draw with `draw()` in `js/paper-icons.js`) and arcade (Omarchy's `ARCADE`, or a pixel icon in `DRAW` in `js/pixel-icons.js`). Both are colored by the theme's icon roles (`{{icon_main}}` and the rest).
 
 Each app opens in its own workspace; opening it again focuses it. Pause animations when `shell.visible()` is false.
 

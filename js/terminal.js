@@ -86,7 +86,7 @@ function fastfetch(ctx) {
     ["Shell", "omash"],
     ["Display", ctx.screen ? `${ctx.screen.w}x${ctx.screen.h}` : "?"],
     ["Theme", ctx.themeName || c.theme],
-    ["Icons", "arcade"],
+    ["Icons", c.iconStyle || "papercraft"],
     ["Font", "JetBrains Mono"],
     ...(ctx.battery ? [["Battery", ctx.battery]] : []),
     { segs: ["red", "yellow", "green", "cyan", "blue", "magenta", "fg", "muted"].map((k) => ({ text: "███", cls: k })) },

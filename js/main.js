@@ -1,6 +1,6 @@
-// The phone shell: boot, lock, status bar, home pages and widgets, workspaces and tiling windows,
+// The phone shell: boot, lock, status bar, home pages, folders and widgets, workspaces and tiling windows,
 // app switcher, notification shade, the Omarchy menu, search, notifications and the screensaver.
-import { DEFAULT_CONFIG, validateConfig, itemSize } from "./config.js";
+import { DEFAULT_CONFIG, validateConfig, itemSize, slug } from "./config.js";
 import { allThemes, getTheme, themeVars, themeIconRoles, resolveWallpaper, wallpaperUrl } from "./themes.js";
 import { dwindle, fuzzyScore, packPage, MAX_WINDOWS, MAX_WORKSPACES } from "./layout.js";
 import { APP_META, WIDGET_META, ASSISTANTS } from "./catalog.js";
@@ -16,10 +16,9 @@ const phone = $("#phone"), bar = $("#bar"), home = $("#home"), desk = $("#desk")
 
 // ---------------- config & quick settings ----------------
 function load() {
-  const v2 = store.get("config.v2", null);
-  if (v2) return validateConfig(v2).config;
-  try { const v1 = JSON.parse(localStorage.getItem("omaphone.config.v1")); if (v1) return validateConfig(v1).config; } catch {}
-  return validateConfig(DEFAULT_CONFIG).config;
+  try { localStorage.removeItem("omaphone.config.v1"); } catch {} // the first version's settings, retired
+  const saved = store.get("config.v2", null);
+  return validateConfig(saved || DEFAULT_CONFIG).config;
 }
 let config = load();
 const save = () => store.set("config.v2", config);
@@ -173,8 +172,8 @@ function setConfig(patch, opts = {}) {
   const changed = Object.keys(config).filter((k) => JSON.stringify(config[k]) !== JSON.stringify(before[k]));
   if (!changed.length) return;
   applyStyle();
-  if (changed.some((k) => ["theme", "customThemes", "wallpaper"].includes(k))) applyTheme();
-  if (changed.some((k) => ["pages", "dock", "widgets", "webApps", "assistant"].includes(k))) renderHome();
+  if (changed.some((k) => ["theme", "customThemes", "wallpaper", "iconStyle"].includes(k))) applyTheme();
+  if (changed.some((k) => ["pages", "dock", "folders", "widgets", "webApps", "assistant"].includes(k))) renderHome();
   else updateWidgets(true);
   renderBar();
   layout();
@@ -193,7 +192,7 @@ function applyTheme() {
   for (const [k, v] of Object.entries(themeVars(t))) r.setProperty(k, v);
   document.documentElement.dataset.mode = t.mode;
   $('meta[name="theme-color"]').content = t.colors.background;
-  setIconRoles(themeIconRoles(t));
+  setIconRoles(themeIconRoles(t), config.iconStyle);
   applyWallpaper(t);
   for (const f of themeFns) try { f(t); } catch {}
 }
@@ -269,21 +268,9 @@ function applyQuick() {
 }
 
 // ---------------- status bar ----------------
+// Like the phones people run Omarchy on: the Omarchy icon (the menu) and the time on the left; notifications,
+// status and battery on the right. Open apps live in the switcher (and Alt+1-9).
 function renderBar() {
-  // Like Omarchy's bar: workspaces 1-5 always show (empty ones dimmed), and the one on screen shows a square
-  // instead of its number. Home is the next empty workspace: an app opened from there lands in it.
-  const n = state.spaces.length;
-  const here = state.cur >= 0 ? state.cur : n < MAX_WORKSPACES ? n : -1;
-  const slots = Math.min(MAX_WORKSPACES, Math.max(5, n, here + 1));
-  bar.classList.toggle("many", slots > 6);
-  $("#ws").replaceChildren(...Array.from({ length: slots }, (_, i) => {
-    const s = state.spaces[i], on = i === here;
-    return h("button", {
-      class: "ws" + (on ? " on" : "") + (s ? " busy" : ""), type: "button", "aria-current": on ? "true" : null,
-      onclick: () => { closeOverlays(); switchTo(s && i !== state.cur ? i : -1); },
-      "aria-label": s ? `Workspace ${i + 1}: ${s.wins.map((w) => w.app).join(", ")}` : `Workspace ${i + 1}, empty (home)`,
-    }, on ? h("i", { class: "ws-sq" }) : String(i + 1));
-  }));
   const open = new Set(state.spaces.flatMap((s) => s.wins.map((w) => w.app)));
   for (const t of document.querySelectorAll("#dock .tile[data-app]")) t.classList.toggle("running", open.has(t.dataset.app));
   renderBarRight();
@@ -291,22 +278,24 @@ function renderBar() {
 }
 function renderBarRight() {
   const items = [];
+  if (notifs.length) items.push(h("span", { class: "nb", title: `${notifs.length} notifications`, text: notifs.length > 9 ? "9+" : String(notifs.length) }));
   if (timer.end) items.push(ico("bell", "accent"));
   if (quick.dnd) items.push(ico("dnd"));
   if (quick.night) items.push(ico("moon"));
   if (quick.awake) items.push(ico("eye"));
+  if (!quick.sound) items.push(ico("mute"));
   items.push(ico(navigator.onLine ? "wifi" : "offline"));
   const b = batteryInfo();
-  if (b) items.push(h("span", { class: "bat" }, ico(b.charging ? "charging" : "battery"), h("span", { text: Math.round(b.level * 100) + "%" })));
+  if (b) items.push(h("span", { class: "bat" }, h("span", { text: Math.round(b.level * 100) + "%" }), ico(b.charging ? "charging" : "battery")));
   $("#bar-r").replaceChildren(...items);
 }
 function tickClock(now = new Date()) {
   const time = fmtTime(now, config.clock24);
-  $("#bar-clock").replaceChildren(h("span", { class: "wd-l", text: now.toLocaleDateString([], { weekday: "long" }) }),
-    h("span", { class: "wd-s", text: now.toLocaleDateString([], { weekday: "short" }) }), " " + time);
+  $("#bar-clock").replaceChildren(h("span", { class: "bd", text: now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }).replace(/,/g, "") }),
+    h("span", { class: "bt", text: time }));
   if (state.locked) {
     $("#lock-time").textContent = time.replace(/\s?[AP]M$/i, "");
-    $("#lock-date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }).toLowerCase();
+    $("#lock-date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
   }
 }
 
@@ -315,15 +304,27 @@ const currentPage = () => {
   const p = $("#pages");
   return p.clientWidth ? Math.round(p.scrollLeft / p.clientWidth) : state.page;
 };
-function itemTile(target, cls = "tile") {
+/** A tile for an app id, "web:<id>" or "f:<folder id>". onOpen runs before it opens (folders close themselves). */
+function itemTile(target, cls = "tile", onOpen = () => {}) {
+  if (target.startsWith("f:")) {
+    const f = config.folders.find((x) => x.id === target.slice(2));
+    if (!f) return null;
+    return h("button", { class: cls + " folder", type: "button", "aria-label": f.name + " folder", "data-folder": f.id, onclick: () => !state.editing && openFolder(f.id) },
+      h("span", { class: "fold-ic" }, f.items.slice(0, 4).map((it) => miniIcon(it))), h("span", { class: "tile-l", text: f.name }));
+  }
   if (target.startsWith("web:")) {
     const a = config.webApps.find((x) => x.id === target.slice(4));
     if (!a) return null;
-    return h("button", { class: cls, type: "button", "aria-label": a.name, "data-app": target, onclick: () => !state.editing && openWeb(a.url) }, siteIcon(a), h("span", { class: "tile-l", text: a.name }));
+    return h("button", { class: cls, type: "button", "aria-label": a.name, "data-app": target, onclick: () => { if (state.editing) return; onOpen(); openWeb(a.url); } }, siteIcon(a), h("span", { class: "tile-l", text: a.name }));
   }
   const m = APP_META.find((x) => x.id === target);
   if (!m) return null;
-  return h("button", { class: cls, type: "button", "aria-label": m.name, "data-app": m.id, onclick: () => !state.editing && openApp(m.id) }, appIcon(m.icon), h("span", { class: "tile-l", text: m.short || m.name }));
+  return h("button", { class: cls, type: "button", "aria-label": m.name, "data-app": m.id, onclick: () => { if (state.editing) return; onOpen(); openApp(m.id); } }, appIcon(m.icon), h("span", { class: "tile-l", text: m.short || m.name }));
+}
+function miniIcon(it) {
+  if (it.startsWith("web:")) { const a = config.webApps.find((x) => x.id === it.slice(4)); return a ? siteIcon(a, "mini-ic") : null; }
+  const m = APP_META.find((x) => x.id === it);
+  return m ? appIcon(m.icon, "mini-ic") : null;
 }
 function cleanupWidgets() {
   for (const m of mounted) try { m.cleanup?.(); } catch {}
@@ -332,7 +333,7 @@ function cleanupWidgets() {
 function mountWidget(it) {
   const kind = it.slice(2), custom = it.startsWith("c:") ? config.widgets.find((w) => w.id === kind) : null;
   const title = custom ? custom.name : TITLES[kind] || "";
-  const el = h("section", { class: "widget box w-" + (custom ? "custom" : kind) }, title ? h("span", { class: "box-t", text: title }) : null);
+  const el = h("section", { class: "widget w-" + (custom ? "custom" : kind) }, title ? h("span", { class: "w-t", text: title }) : null);
   try {
     const api = custom ? customWidget(el, shell, custom) : BUILTIN[kind](el, shell);
     mounted.push({ el, ...api });
@@ -353,7 +354,7 @@ function renderHome() {
     items.forEach((it, ii) => {
       const p = pos[ii];
       if (!p) return;
-      const el = it.startsWith("a:") ? itemTile(it.slice(2)) : mountWidget(it);
+      const el = it.startsWith("a:") ? itemTile(it.slice(2)) : it.startsWith("f:") ? itemTile(it) : mountWidget(it);
       if (!el) return;
       el.classList.add("home-item");
       el.style.gridColumn = `${p.x + 1} / span ${p.w}`;
@@ -370,10 +371,9 @@ function renderHome() {
     return page;
   }));
   $("#dots").replaceChildren(...pages.map((_, i) => h("button", { class: "dot", type: "button", "aria-label": `Page ${i + 1}`, onclick: () => scrollToPage(i) })));
-  const a = ASSISTANTS[config.assistant];
-  $("#search").replaceChildren(ico("search"), h("span", { text: `Search apps or ask ${a.name}…` }));
-  $("#dock").replaceChildren(...config.dock.map((d) => itemTile(d, "tile dock-tile")).filter(Boolean),
-    h("button", { class: "tile dock-tile dock-apps", type: "button", "aria-label": "All apps", title: "All apps", onclick: () => !state.editing && openDrawer() }, ico("grid"), h("span", { class: "tile-l", text: "Apps" })));
+  $("#search").replaceChildren(ico("search"), h("span", { text: "Search" }));
+  $("#search").title = `Search apps or ask ${ASSISTANTS[config.assistant].name}`;
+  $("#dock").replaceChildren(...config.dock.map((d) => itemTile(d, "tile dock-tile")).filter(Boolean));
   renderBar();
   $("#edit-bar").hidden = !state.editing;
   home.classList.toggle("editing", state.editing);
@@ -439,6 +439,51 @@ function placeOnHome(item) {
   toast("Added to home");
 }
 
+// ---------------- folders ----------------
+function setFolder(id, patch) {
+  setConfig({ folders: config.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
+}
+function newFolder() {
+  if (config.folders.length >= 12) return toast("Twelve folders is the most");
+  let n = config.folders.length + 1, id;
+  do id = slug("folder-" + n++); while (config.folders.some((f) => f.id === id));
+  setConfig({ folders: [...config.folders, { id, name: "Folder", items: [] }] });
+  placeOnHome("f:" + id);
+  openFolder(id, true);
+}
+function openFolder(id, editing = false) {
+  const panel = h("div", { class: "folder-panel" });
+  const draw = () => {
+    const f = config.folders.find((x) => x.id === id);
+    if (!f) return closeOverlays();
+    if (!editing) {
+      panel.replaceChildren(
+        h("div", { class: "folder-h" }, h("span", { class: "folder-t", text: f.name }),
+          btn(ico("edit"), () => { editing = true; draw(); }, "icon-btn", { "aria-label": "Edit " + f.name, title: "Edit folder" })),
+        f.items.length ? h("div", { class: "folder-grid" }, f.items.map((it) => itemTile(it, "tile", closeOverlays)).filter(Boolean))
+          : h("div", { class: "muted small center folder-empty", text: "Empty. Tap the pencil to add apps." }));
+      return;
+    }
+    const name = h("input", { class: "field", value: f.name, maxlength: 16, "aria-label": "Folder name",
+      onchange: (e) => setFolder(id, { name: e.target.value.trim() || "Folder" }) });
+    const all = [...APP_META.map((m) => [m.id, m.name, () => appIcon(m.icon, "li-ic")]),
+      ...config.webApps.map((a) => ["web:" + a.id, a.name, () => siteIcon(a, "li-ic")])];
+    panel.replaceChildren(
+      h("div", { class: "folder-h" }, name),
+      h("div", { class: "folder-pick" }, all.map(([key, label, ic]) => h("label", { class: "pick-row" }, ic(), h("span", { class: "grow", text: label }),
+        h("input", { type: "checkbox", class: "switch", checked: f.items.includes(key), onchange: (e) => {
+          const cur = config.folders.find((x) => x.id === id);
+          if (e.target.checked && cur.items.length >= 16) { e.target.checked = false; return toast("Sixteen is the most in one folder"); }
+          setFolder(id, { items: e.target.checked ? [...cur.items, key] : cur.items.filter((x) => x !== key) });
+        } })))),
+      h("div", { class: "row" }, btn("delete folder", () => confirmSheet(`Delete "${f.name}"?`, "The apps in it stay on your phone.", "delete", () => {
+        setConfig({ folders: config.folders.filter((x) => x.id !== id) });
+      }), "chip warn"), h("span", { class: "grow" }), btn("done", () => { if (name.value.trim() && name.value.trim() !== f.name) setFolder(id, { name: name.value.trim() }); editing = false; draw(); })));
+  };
+  draw();
+  overlay("folder", panel);
+}
+
 // ---------------- workspaces & windows ----------------
 const deskRect = () => ({ w: desk.clientWidth, h: desk.clientHeight });
 const covered = () => !!layer.children.length || state.locked || state.saver || !!$("#boot") || quick.torch;
@@ -473,9 +518,10 @@ function openApp(id, opts = {}) {
   const wid = "w" + ++state.seq;
   const body = h("div", { class: "win-body" });
   const el = h("section", { class: "win opening", "data-id": wid, "data-app": id },
-    h("header", { class: "win-h" }, appIcon(meta.icon, "win-ic"), h("span", { class: "win-t", text: meta.name }),
-      h("button", { class: "win-b", type: "button", "aria-label": "Open an app beside this one", title: "Tile another app beside it", html: icon("split"), onclick: (e) => { e.stopPropagation(); focusWin(wid); openDrawer("", { split: true }); } }),
-      h("button", { class: "win-b", type: "button", "aria-label": "Close " + meta.name, html: icon("close"), onclick: (e) => { e.stopPropagation(); closeWin(wid); } })),
+    h("header", { class: "win-h" },
+      h("button", { class: "win-b win-split", type: "button", "aria-label": "Open an app beside this one", title: "Tile another app beside it", html: icon("split"), onclick: (e) => { e.stopPropagation(); focusWin(wid); openDrawer("", { split: true }); } }),
+      h("span", { class: "win-t" }, appIcon(meta.icon, "win-ic"), h("span", { class: "win-n", text: meta.name })),
+      h("button", { class: "win-b win-x", type: "button", "aria-label": "Close " + meta.name, title: "Close", html: icon("close"), onclick: (e) => { e.stopPropagation(); closeWin(wid); } })),
     body);
   el.addEventListener("pointerdown", () => focusWin(wid), true);
   desk.append(el);
@@ -585,15 +631,15 @@ function openDrawer(q = "", opts = {}) {
   let shown = [], sel = 0;
   const tile = (meta) => h("button", { class: "tile", type: "button", "aria-label": meta.name, onclick: () => { closeOverlays(); openApp(meta.id, opts); } }, appIcon(meta.icon), h("span", { class: "tile-l", text: meta.short || meta.name }));
   const webTile = (w) => h("button", { class: "tile", type: "button", "aria-label": w.name, onclick: () => { closeOverlays(); openWeb(w.url); } }, siteIcon(w), h("span", { class: "tile-l", text: w.name }));
-  const section = (title, kids) => h("section", { class: "box drawer-sec" }, h("span", { class: "box-t", text: title }), h("div", { class: "drawer-grid" }, kids));
+  const section = (title, kids) => h("section", { class: "drawer-sec" }, h("div", { class: "drawer-sec-t", text: title }), h("div", { class: "drawer-grid" }, kids));
   function draw() {
     const qq = input.value.trim();
     if (!qq) {
       shown = [];
       content.replaceChildren(
-        section("apps", APP_META.filter((m) => !m.game).map(tile)),
-        section("games", APP_META.filter((m) => m.game).map(tile)),
-        opts.split ? "" : section("web", config.webApps.map(webTile)));
+        section("Apps", APP_META.filter((m) => !m.game).map(tile)),
+        section("Games", APP_META.filter((m) => m.game).map(tile)),
+        opts.split ? "" : section("Web", config.webApps.map(webTile)));
       return;
     }
     shown = items.map((it) => [fuzzyScore(qq, it.name), it]).filter(([s]) => s < Infinity).sort((x, y) => x[0] - y[0]).map(([, it]) => it).slice(0, 30);
@@ -616,7 +662,8 @@ function openDrawer(q = "", opts = {}) {
       rs[sel]?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Escape") closeOverlays();
   });
-  const panel = h("div", { class: "drawer-panel" }, h("div", { class: "drawer-top" }, ico("search"), input), content);
+  const panel = h("div", { class: "drawer-panel" }, h("div", { class: "drawer-head" }, h("span", { class: "drawer-title", text: opts.split ? "Open beside" : "Apps" }),
+    btn(ico("close"), closeOverlays, "icon-btn", { "aria-label": "Close" })), h("div", { class: "drawer-top" }, ico("search"), input), content);
   overlay("drawer", panel);
   draw();
   setTimeout(() => input.focus({ preventScroll: true }), 80);
@@ -696,21 +743,27 @@ let notifs = store.get("notifs", []);
 function openShade() {
   const panel = h("div", { class: "shade-panel" });
   const draw = () => {
-    const now = new Date(), b = batteryInfo();
-    const tile = (k, ic, name, on, fn, full = name) => btn([ico(ic), h("span", { text: name })], fn, "qs" + (on ? " on" : ""), { "aria-pressed": on ? "true" : "false", "aria-label": full, title: full });
+    const now = new Date(), b = batteryInfo(), online = navigator.onLine;
+    const tile = (ic, name, on, fn, state = on ? "On" : "Off") => btn([h("span", { class: "qs-ic" }, ico(ic)), h("span", { class: "qs-txt" }, h("b", { text: name }), h("span", { text: state }))],
+      fn, "qs" + (on ? " on" : ""), { "aria-pressed": on ? "true" : "false", "aria-label": `${name}: ${state}` });
     panel.replaceChildren(
-      h("div", { class: "shade-top" }, h("div", { class: "shade-time", text: fmtTime(now, config.clock24) }),
-        h("div", { class: "shade-date" }, h("div", { text: now.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }).toLowerCase() }),
-          h("div", { class: "muted small", text: b ? `battery ${Math.round(b.level * 100)}%${b.charging ? " · charging" : ""}` : navigator.onLine ? "online" : "offline" })),
-        h("span", { class: "grow" }), btn(ico("gear"), () => { closeOverlays(); openApp("settings"); }, "icon-btn", { "aria-label": "Settings" })),
+      h("div", { class: "shade-top" },
+        h("div", { class: "shade-tl" }, h("div", { class: "shade-time", text: fmtTime(now, config.clock24) }),
+          h("div", { class: "shade-date", text: now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) })),
+        h("span", { class: "grow" }),
+        b ? h("span", { class: "shade-bat" }, ico(b.charging ? "charging" : "battery"), h("span", { text: `${Math.round(b.level * 100)}%` })) : null,
+        btn(ico("lock"), () => showLock(), "icon-btn", { "aria-label": "Lock", title: "Lock" }),
+        btn(ico("gear"), () => { closeOverlays(); openApp("settings"); }, "icon-btn", { "aria-label": "Settings", title: "Settings" })),
       h("div", { class: "qs-grid" },
-        tile("net", navigator.onLine ? "wifi" : "offline", navigator.onLine ? "online" : "offline", navigator.onLine, () => toast("Your phone handles Wi-Fi and data")),
-        ...TOGGLES.map(([k, ic, name, short]) => tile(k, ic, short, quick[k], () => { setQuick({ [k]: !quick[k] }); if (k === "torch" && quick.torch) closeOverlays(); else draw(); }, name))),
+        tile(online ? "wifi" : "offline", "Wi-Fi", online, () => toast("Your phone handles Wi-Fi and data"), online ? "Online" : "Offline"),
+        ...TOGGLES.map(([k, ic, name]) => tile(ic, name, quick[k], () => { setQuick({ [k]: !quick[k] }); if (k === "torch" && quick.torch) closeOverlays(); else draw(); }))),
       h("label", { class: "bright" }, ico("sun"), h("input", { type: "range", min: 0.3, max: 1, step: 0.01, value: quick.brightness, "aria-label": "Brightness",
-        oninput: (e) => setQuick({ brightness: Number(e.target.value) }) }), h("span", { class: "muted small", text: Math.round(quick.brightness * 100) + "%" })),
-      h("div", { class: "row notif-h" }, h("span", { text: `notifications · ${notifs.length}` }), h("span", { class: "grow" }),
-        notifs.length ? btn("clear all", () => { notifs = []; store.set("notifs", notifs); draw(); renderLockNotifs(); }, "chip") : null),
-      h("div", { class: "notif-list" }, notifs.length ? notifs.map((n) => notifCard(n, true)) : h("div", { class: "muted small center", text: "Nothing new." })),
+        oninput: (e) => { setQuick({ brightness: Number(e.target.value) }); e.target.nextSibling.textContent = Math.round(quick.brightness * 100) + "%"; } }),
+        h("span", { class: "bright-v", text: Math.round(quick.brightness * 100) + "%" })),
+      h("section", { class: "notif-panel" },
+        h("div", { class: "notif-h" }, h("b", { text: "Notifications" }), h("span", { class: "muted", text: ` · ${notifs.length}` }), h("span", { class: "grow" }),
+          notifs.length ? btn("Clear all", () => { notifs = []; store.set("notifs", notifs); draw(); renderLockNotifs(); renderBarRight(); }, "chip") : null),
+        h("div", { class: "notif-list" }, notifs.length ? notifs.map((n) => notifCard(n, true)) : h("div", { class: "muted small center notif-none", text: "No notifications" }))),
       h("div", { class: "shade-grip", "aria-hidden": "true" }));
   };
   draw();
@@ -725,13 +778,14 @@ function notifCard(n, closable = false) {
     appIcon(meta?.icon || "omarchy", "notif-ic"),
     h("div", { class: "notif-b" }, h("div", { class: "notif-t" }, h("b", { text: n.title }), h("span", { class: "muted small", text: ago < 1 ? "now" : ago < 60 ? `${ago}m` : `${Math.floor(ago / 60)}h` })),
       n.body ? h("div", { class: "small", text: n.body }) : null),
-    closable ? btn(ico("close"), (e) => { e.stopPropagation(); notifs = notifs.filter((x) => x.id !== n.id); store.set("notifs", notifs); e.target.closest(".notif").remove(); renderLockNotifs(); }, "icon-btn", { "aria-label": "Dismiss" }) : null);
+    closable ? btn(ico("close"), (e) => { e.stopPropagation(); notifs = notifs.filter((x) => x.id !== n.id); store.set("notifs", notifs); e.target.closest(".notif").remove(); renderLockNotifs(); renderBarRight(); }, "icon-btn", { "aria-label": "Dismiss" }) : null);
 }
 function notify(title, body = "", opts = {}) {
   const n = { id: Date.now() + Math.random(), title: String(title).slice(0, 80), body: String(body).slice(0, 200), app: opts.app || "about", t: Date.now() };
   notifs = [n, ...notifs].slice(0, 30);
   store.set("notifs", notifs);
   renderLockNotifs();
+  renderBarRight();
   if (quick.dnd) return;
   sfx(opts.sound || "note");
   const b = $("#banner");
@@ -766,16 +820,17 @@ function openSwitcher() {
   const { w: W, h: H } = deskRect(), g = config.gaps;
   const strip = h("div", { class: "sw-strip" });
   const panel = h("div", { class: "sw-panel" }, strip,
-    h("div", { class: "sw-actions" }, state.spaces.length ? btn("clear all", () => { while (state.spaces.length) closeSpace(0); closeOverlays(); switchTo(-1); }, "chip warn") : null,
-      btn([ico("home"), " home"], () => { closeOverlays(); switchTo(-1); }, "chip")));
+    h("div", { class: "sw-actions" }, state.spaces.length ? btn("Clear all", () => { while (state.spaces.length) closeSpace(0); closeOverlays(); switchTo(-1); }, "chip warn") : null,
+      btn([ico("home"), " Home"], () => { closeOverlays(); switchTo(-1); }, "chip")));
   const draw = () => {
-    if (!state.spaces.length) { strip.replaceChildren(h("div", { class: "muted center sw-empty", text: "No open apps. Everything you open lands in a numbered workspace." })); return; }
+    if (!state.spaces.length) { strip.replaceChildren(h("div", { class: "muted center sw-empty", text: "No open apps. Each app you open gets its own workspace; tile two or three side by side with the split button." })); return; }
     const cardW = Math.min(260, Math.round(innerWidth * 0.62)), scale = cardW / W;
     strip.replaceChildren(...state.spaces.map((s, i) => {
       const rects = dwindle(s.wins.length, { x: g, y: g, w: W - 2 * g, h: H - 2 * g }, Math.max(g, 4));
       const stage = h("div", { class: "sw-stage", style: { width: W + "px", height: H + "px", transform: `scale(${scale})` } }, s.wins.map((w, k) => snapshot(w, rects[k])));
       const card = h("div", { class: "sw-card" + (i === state.cur ? " cur" : ""), style: { width: cardW + "px" } },
-        h("div", { class: "sw-h" }, h("b", { class: "accent", text: String(i + 1) }), h("span", { class: "sw-names", text: s.wins.map((w) => APP_META.find((a) => a.id === w.app)?.name).join(" + ") }),
+        h("div", { class: "sw-h" }, h("b", { class: "sw-n", text: String(i + 1) }), ...s.wins.map((w) => appIcon(APP_META.find((a) => a.id === w.app)?.icon || "omarchy", "sw-ic")),
+          h("span", { class: "sw-names", text: s.wins.map((w) => APP_META.find((a) => a.id === w.app)?.name).join(" + ") }),
           btn(ico("close"), (e) => { e.stopPropagation(); closeSpace(i); draw(); }, "icon-btn", { "aria-label": "Close workspace " + (i + 1) })),
         h("button", { class: "sw-prev", type: "button", "aria-label": "Open workspace " + (i + 1), style: { height: Math.round(H * scale) + "px" }, onclick: () => { closeOverlays(); switchTo(i); } }, stage));
       onSwipe(card, (d) => { if (d === "up") { card.classList.add("gone"); setTimeout(() => { closeSpace(i); draw(); }, 160); } });
@@ -819,19 +874,30 @@ async function hashPin(pin, salt) {
   const buf = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-function pinPad(title, onDone) {
+/** A PIN pad: square dots and a plain keypad. With the PIN's length known, the last digit unlocks by itself;
+ *  otherwise (choosing a PIN) the ⏎ key confirms. */
+function pinPad(title, onDone, len = 0) {
   let val = "";
-  const dots = h("div", { class: "pin-dots" });
+  const dots = h("div", { class: "pin-dots", role: "status" });
   const label = h("div", { class: "pin-label", text: title });
-  const show = () => { dots.textContent = val ? "●".repeat(val.length) : ""; dots.dataset.empty = val ? "" : "1"; };
+  const show = () => {
+    const slots = Math.min(8, len || Math.max(4, val.length + 1));
+    dots.replaceChildren(...Array.from({ length: slots }, (_, i) => h("i", { class: i < val.length ? "on" : i === val.length ? "next" : "" })));
+    dots.setAttribute("aria-label", `${val.length} of ${len || "4 to 8"} digits`);
+  };
   const press = (k) => {
     if (k === "⌫") val = val.slice(0, -1);
     else if (k === "⏎") { if (val.length >= 4) onDone(val, pad); return; }
-    else if (val.length < 8) val += k;
+    else if (/^\d$/.test(k) && val.length < (len || 8)) {
+      val += k;
+      if (len && val.length === len) { show(); onDone(val, pad); return; }
+    }
     show();
   };
-  const pad = h("div", { class: "pin" }, label, h("div", { class: "pin-box" }, ico("lock"), dots, h("span", { class: "li" })),
-    h("div", { class: "pin-keys" }, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "⏎"].map((k) => btn(k, () => press(k), "key pin-k" + (k === "⏎" ? " eq" : "")))));
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", len ? "" : "⏎", "0", "⌫"];
+  const pad = h("div", { class: "pin" }, label, dots,
+    h("div", { class: "pin-keys" }, keys.map((k) => (k ? btn(k === "⌫" ? ico("backspace") : k === "⏎" ? ico("enter") : k, () => press(k), "pin-k" + (k === "⏎" ? " eq" : ""),
+      { "aria-label": k === "⌫" ? "Delete" : k === "⏎" ? "Enter" : k }) : h("span")))));
   pad.reset = (msg) => { val = ""; show(); if (msg) { label.textContent = msg; pad.classList.remove("shake"); void pad.offsetWidth; pad.classList.add("shake"); } };
   pad.keydown = (e) => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("⌫"); else if (e.key === "Enter") press("⏎"); };
   show();
@@ -844,14 +910,14 @@ function pinSetup(done) {
     if (!first) { first = v; p.reset("Type it again"); return; }
     if (v !== first) { first = null; p.reset("They didn't match. Choose a PIN"); return; }
     const salt = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    store.set("pin", { salt, hash: await hashPin(v, salt) });
+    store.set("pin", { salt, hash: await hashPin(v, salt), len: v.length });
     closeOverlays();
     toast("PIN set");
     done?.();
   });
   const onKey = (e) => pad.keydown(e);
   addEventListener("keydown", onKey);
-  overlay("sheet", h("div", { class: "sheet-panel" }, pad), { onClose: () => removeEventListener("keydown", onKey) });
+  overlay("sheet", h("div", { class: "sheet-panel pin-sheet" }, pad), { onClose: () => removeEventListener("keydown", onKey) });
 }
 function renderLockNotifs() {
   const box = $("#lock-notifs");
@@ -867,6 +933,7 @@ function showLock() {
   closeOverlays();
   dropPinKey();
   state.locked = true;
+  $("#phone").classList.add("locked");
   const L = $("#lock");
   L.hidden = false;
   L.classList.remove("unlocking", "pinning");
@@ -885,6 +952,7 @@ function tryUnlock() {
   if (!pin) return unlock();
   if (L.classList.contains("pinning")) return;
   L.classList.add("pinning");
+  const len = Number.isInteger(pin.len) && pin.len >= 4 && pin.len <= 8 ? pin.len : 0;
   const pad = pinPad("Enter PIN", async (v, p) => {
     if (Date.now() < pinWait) return p.reset(`Wait ${Math.ceil((pinWait - Date.now()) / 1000)}s`);
     if ((await hashPin(v, pin.salt)) === pin.hash) { pinFails = 0; dropPinKey(); unlock(); }
@@ -894,16 +962,17 @@ function tryUnlock() {
       vibrate(80);
       p.reset("Wrong PIN");
     }
-  });
+  }, len);
   dropPinKey();
   pinKey = (e) => state.locked && pad.keydown(e);
   addEventListener("keydown", pinKey);
-  $("#lock-pin").replaceChildren(pad, btn("cancel", () => { L.classList.remove("pinning"); $("#lock-pin").replaceChildren(); dropPinKey(); }, "chip"));
+  $("#lock-pin").replaceChildren(pad, btn("Cancel", () => { L.classList.remove("pinning"); $("#lock-pin").replaceChildren(); dropPinKey(); }, "pin-cancel"));
 }
 function unlock() {
   const L = $("#lock");
   L.classList.add("unlocking");
   state.locked = false;
+  $("#phone").classList.remove("locked");
   setTimeout(() => { L.hidden = true; L.classList.remove("show", "unlocking", "pinning"); $("#lock-pin").replaceChildren(); }, 300);
   updateWidgets(true);
 }
@@ -970,8 +1039,9 @@ function boot() {
 function wire() {
   $("#bar-menu").replaceChildren(omarchyMark());
   $("#nav-back").replaceChildren(ico("back"));
-  $("#nav-home").replaceChildren(ico("home"));
+  $("#nav-home").replaceChildren(h("i", { class: "pill" }));
   $("#nav-recent").replaceChildren(ico("recents"));
+  $(".lock-ic").replaceChildren(ico("lock"));
   $("#wall-logo").replaceChildren(h("div", { class: "wl", html: OMARCHY_LOGO_SVG }));
   $("#bar-menu").addEventListener("click", () => (layer.querySelector(".menu") ? closeOverlays() : openMenu()));
   $("#bar-clock").addEventListener("click", () => (layer.querySelector(".shade") ? closeOverlays() : openShade()));
@@ -979,10 +1049,11 @@ function wire() {
   onSwipe(bar, (d) => d === "down" && openShade(), { min: 24 });
   $("#search").addEventListener("click", () => openDrawer());
   $("#nav-back").addEventListener("click", back);
-  $("#nav-home").addEventListener("click", () => { closeOverlays(); if (state.editing) editHome(false); switchTo(-1); });
+  $("#nav-home").addEventListener("click", (e) => { if (e.currentTarget.dataset.longpressed) return; closeOverlays(); if (state.editing) editHome(false); switchTo(-1); });
   $("#nav-recent").addEventListener("click", () => (layer.querySelector(".switcher") ? closeOverlays() : openSwitcher()));
+  onLongPress($("#nav-home"), () => { if (!layer.querySelector(".switcher")) openSwitcher(); }, 450);
   onSwipe($("#nav"), (d) => {
-    if (d === "up") { closeOverlays(); switchTo(-1); }
+    if (d === "up") { closeOverlays(); if (state.cur === -1 && state.spaces.length) openSwitcher(); else switchTo(-1); }
     if (d === "left" || d === "right") {
       const n = state.spaces.length;
       if (!n) return;
@@ -992,12 +1063,13 @@ function wire() {
   });
   $("#edit-done").addEventListener("click", () => editHome(false));
   $("#edit-widget").addEventListener("click", widgetSheet);
+  $("#edit-folder").addEventListener("click", newFolder);
   $("#edit-page").addEventListener("click", () => { if (config.pages.length >= 6) return toast("Six pages is the most"); setConfig({ pages: [...config.pages, ["w:clock"]] }); requestAnimationFrame(() => scrollToPage(config.pages.length - 1)); });
   const pagesEl = $("#pages");
   pagesEl.addEventListener("scroll", () => { clearTimeout(pagesEl._t); pagesEl._t = setTimeout(() => updateDots(), 60); }, { passive: true });
   onSwipe(pagesEl, (d) => { if (state.editing) return; if (d === "up") openDrawer(); if (d === "down") openShade(); }, { min: 50 });
   onLongPress(pagesEl, (e) => { if (!state.editing && !e.target.closest(".tg-b, .cw button, .gm-b, input")) editHome(true); }, 550);
-  $("#lock").addEventListener("click", (e) => { if (!e.target.closest(".pin, .chip, .notif")) tryUnlock(); });
+  $("#lock").addEventListener("click", (e) => { if (!e.target.closest(".pin, .pin-cancel, .notif")) tryUnlock(); });
   onSwipe($("#lock"), (d) => d === "up" && tryUnlock(), { filter: (e) => !e.target.closest(".pin") });
   $("#saver").addEventListener("pointerdown", stopSaver);
   $("#torch").addEventListener("click", () => setQuick({ torch: false }));

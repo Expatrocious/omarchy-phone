@@ -1,12 +1,13 @@
 // The whole phone is described by one small JSON config. Everything a user (or their AI) changes goes
 // through validateConfig, which keeps only known keys, clamps numbers and drops anything unsafe, so a
-// pasted AI reply can never inject markup or a javascript: link. Version 1 configs are migrated.
+// pasted AI reply can never inject markup or a javascript: link.
 import { THEME_ORDER } from "./omarchy-themes.js";
 import { ALL_WALLPAPERS, PALETTE_KEYS, REQUIRED_KEYS } from "./themes.js";
 import { APP_IDS, ASSISTANTS, SIZES, WIDGET_COLORS, WIDGET_KINDS, WIDGET_META } from "./catalog.js";
+import { ICON_STYLES } from "./pixel-icons.js";
 import { packPage } from "./layout.js";
 
-const V1_WEB_APPS = [
+const DEFAULT_WEB_APPS = [
   { id: "gmail", name: "Gmail", url: "https://mail.google.com/" },
   { id: "messages", name: "Messages", url: "https://messages.google.com/web/" },
   { id: "calendar", name: "Calendar", url: "https://calendar.google.com/" },
@@ -22,13 +23,25 @@ const V1_WEB_APPS = [
 ];
 
 export const DEFAULT_PAGES = [
+  ["w:fetch", "w:weather", "a:phone", "a:camera", "a:photos", "a:clock", "a:terminal", "a:notes", "a:calculator", "a:themes"],
+  ["w:clock", "w:pet", "w:calendar", "w:toggles"],
+  ["w:games", "a:contacts", "a:weather", "a:webapps", "a:ai", "w:life", "w:note", "a:about", "a:web:claude", "a:web:youtube", "a:web:maps"],
+];
+export const DEFAULT_DOCK = ["messages", "f:games", "f:google", "settings"];
+export const DEFAULT_FOLDERS = [
+  { id: "games", name: "Games", items: ["snake", "mines", "bricks"] },
+  { id: "google", name: "Google", items: ["web:gmail", "web:calendar", "web:drive", "web:photos", "web:maps", "web:youtube", "web:keep", "web:meet", "web:messages"] },
+];
+// The stock layout before folders (version 2): a phone still on it gets the new stock layout
+const V2_PAGES = [
   ["w:fetch", "w:weather", "a:snake", "a:themes", "a:ai", "a:settings"],
   ["w:clock", "w:pet", "w:calendar", "w:toggles"],
   ["w:games", "a:mines", "a:bricks", "a:calculator", "a:clock", "w:life", "w:note", "a:weather", "a:webapps", "a:about", "a:web:claude"],
 ];
+const V2_DOCK = ["phone", "messages", "terminal", "notes"];
 
 export const DEFAULT_CONFIG = Object.freeze({
-  version: 2,
+  version: 3,
   user: "you",
   host: "omaphone",
   theme: "tokyo-night",
@@ -39,10 +52,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   fontScale: 1,
   clock24: false,
   assistant: "claude",
-  dock: ["phone", "messages", "terminal", "notes"],
+  iconStyle: "papercraft",
+  dock: DEFAULT_DOCK,
   pages: DEFAULT_PAGES,
+  folders: DEFAULT_FOLDERS,
   widgets: [],
-  webApps: V1_WEB_APPS,
+  webApps: DEFAULT_WEB_APPS,
   weather: { city: "", lat: null, lon: null, units: "auto" },
   lockOnStart: false,
   screensaver: 0,
@@ -111,28 +126,18 @@ function validateTheme(t, errors) {
   return out;
 }
 
-/** v1 (tiling build) configs: keep the person's stuff, take the new look. */
-function migrateV1(c) {
-  const m = { ...c, version: 2 };
-  m.theme = { jade: "jade-horse" }[c.theme] || c.theme;
-  m.customThemes = (Array.isArray(c.customThemes) ? c.customThemes : []).map((t) => ({
-    id: t?.id, name: t?.name, mode: t?.light ? "light" : "dark", background: t?.bg, foreground: t?.fg, accent: t?.accent, muted: t?.muted,
-    lighter_background: t?.surface, red: t?.red, green: t?.green, yellow: t?.yellow, blue: t?.accent, magenta: t?.alt, cyan: t?.green,
-  }));
-  const favs = (Array.isArray(c.favorites) ? c.favorites : []).filter((f) => typeof f === "string").map((f) => "a:" + f);
-  const stock = ["terminal", "notes", "web:gmail", "web:messages", "web:calendar", "weather", "themes", "ai"].map((f) => "a:" + f);
-  m.pages = [...clone(DEFAULT_PAGES), ...(favs.length && JSON.stringify(favs) !== JSON.stringify(stock) ? [favs] : [])];
-  for (const k of ["radius", "gaps", "border", "wallpaper", "favorites", "workspaces"]) delete m[k];
-  return m;
-}
-
 /** Returns {config, errors}. Never throws; unknown keys are dropped, bad values fall back to defaults. */
 export function validateConfig(input) {
   const errors = [];
   const d = clone(DEFAULT_CONFIG);
   if (!input || typeof input !== "object" || Array.isArray(input)) return { config: d, errors: ["Config must be a JSON object."] };
-  if (input.version === 1 || (Array.isArray(input.favorites) && !Array.isArray(input.pages))) input = migrateV1(input);
-  const c = { version: 2 };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (input.version === 2) {
+    input = { ...input };
+    if (same(input.pages, V2_PAGES)) delete input.pages;
+    if (same(input.dock, V2_DOCK)) delete input.dock;
+  }
+  const c = { version: 3 };
   c.user = text(input.user, 20).replace(/\s+/g, "") || d.user;
   c.host = slug(input.host) || d.host;
 
@@ -152,6 +157,7 @@ export function validateConfig(input) {
   c.fontScale = Math.round(clamp(input.fontScale, 0.85, 1.3, d.fontScale) * 100) / 100;
   c.clock24 = typeof input.clock24 === "boolean" ? input.clock24 : d.clock24;
   c.assistant = Object.hasOwn(ASSISTANTS, input.assistant) ? input.assistant : d.assistant;
+  c.iconStyle = ICON_STYLES.includes(input.iconStyle) ? input.iconStyle : d.iconStyle;
   c.lockOnStart = input.lockOnStart === true;
   c.screensaver = [0, 1, 2, 5, 10, 30].includes(input.screensaver) ? input.screensaver : d.screensaver;
   c.motd = text(input.motd, 160) || d.motd;
@@ -172,10 +178,21 @@ export function validateConfig(input) {
     const ok = validateWidget(w, errors);
     if (ok && !c.widgets.some((x) => x.id === ok.id)) c.widgets.push(ok);
   }
+  // Folders hold apps and web apps (not other folders); "f:<id>" puts one on a page or in the dock
+  const appOk = (it) => typeof it === "string" && (APP_IDS.includes(it) || (it.startsWith("web:") && seen.has(it.slice(4))));
+  c.folders = [];
+  for (const f of Array.isArray(input.folders) ? input.folders.slice(0, 12) : d.folders) {
+    const id = slug(f?.id || f?.name);
+    if (!id || c.folders.some((x) => x.id === id)) continue;
+    const items = (Array.isArray(f.items) ? f.items : []).filter(appOk).filter((v, i, a) => a.indexOf(v) === i).slice(0, 16);
+    c.folders.push({ id, name: text(f.name, 16) || id, items });
+  }
+  const folderIds = new Set(c.folders.map((f) => f.id));
   const custom = new Set(c.widgets.map((w) => w.id));
   const validItem = (it) => typeof it === "string" && (
     (it.startsWith("w:") && Object.hasOwn(WIDGET_META, it.slice(2))) ||
     (it.startsWith("c:") && custom.has(it.slice(2))) ||
+    (it.startsWith("f:") && folderIds.has(it.slice(2))) ||
     (it.startsWith("a:web:") && seen.has(it.slice(6))) ||
     (it.startsWith("a:") && APP_IDS.includes(it.slice(2))));
   const pages = Array.isArray(input.pages) ? input.pages : d.pages;
@@ -191,8 +208,8 @@ export function validateConfig(input) {
   }
   c.pages = fitted;
 
-  const dockOk = (it) => typeof it === "string" && (APP_IDS.includes(it) || (it.startsWith("web:") && seen.has(it.slice(4))));
-  c.dock = (Array.isArray(input.dock) ? input.dock : d.dock).filter(dockOk).slice(0, 5);
+  const dockOk = (it) => appOk(it) || (typeof it === "string" && it.startsWith("f:") && folderIds.has(it.slice(2)));
+  c.dock = (Array.isArray(input.dock) ? input.dock : d.dock).filter(dockOk).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5);
 
   const w = input.weather && typeof input.weather === "object" ? input.weather : {};
   c.weather = {
@@ -206,7 +223,7 @@ export function validateConfig(input) {
 
 /** Grid size [cols, rows] of a home-screen item. */
 export const itemSize = (config) => (it) => {
-  if (it.startsWith("a:")) return [1, 1];
+  if (it.startsWith("a:") || it.startsWith("f:")) return [1, 1];
   if (it.startsWith("w:")) return SIZES[WIDGET_META[it.slice(2)].size];
   return SIZES[config.widgets.find((w) => w.id === it.slice(2))?.size] || [4, 1];
 };
@@ -224,9 +241,11 @@ Rules:
 - customThemes entries: {"id","name","mode":"dark" or "light",${REQUIRED_KEYS.map((k) => `"${k}"`).join(",")}} as #rrggbb. Optional: ${PALETTE_KEYS.filter((k) => !REQUIRED_KEYS.includes(k)).join(", ")}.
 - wallpaper: "auto" (the theme's own), "logo" (the Omarchy wordmark on the theme color) or "photo" (the user's own picture).
 - assistant: ${Object.keys(ASSISTANTS).join(", ")} (where search sends questions).
+- iconStyle: ${ICON_STYLES.map((x) => `"${x}"`).join(" or ")} (Omarchy's two app icon sets, both in the theme's colors).
 - webApps entries: {"id","name","url"} with https:// links only.
-- dock: up to 5 of: app ids (${APP_IDS.join(", ")}) or "web:<webApp id>".
-- pages: up to 6 home screens, each a list placed left to right, top to bottom on a 4-wide, 6-tall grid. Items: "a:<app id>" or "a:web:<webApp id>" (1x1 icons), built-in widgets ${Object.entries(WIDGET_META).map(([k, v]) => `"w:${k}" (${v.size})`).join(", ")}, or "c:<id>" for a custom widget in widgets.
+- folders: up to 12 of {"id","name","items"}; items are app ids (${APP_IDS.join(", ")}) or "web:<webApp id>", up to 16.
+- dock: up to 5 of: app ids, "web:<webApp id>" or "f:<folder id>".
+- pages: up to 6 home screens, each a list placed left to right, top to bottom on a 4-wide, 6-tall grid. Items: "a:<app id>", "a:web:<webApp id>" or "f:<folder id>" (1x1 icons), built-in widgets ${Object.entries(WIDGET_META).map(([k, v]) => `"w:${k}" (${v.size})`).join(", ")}, or "c:<id>" for a custom widget in widgets.
 - widgets: custom widgets, see the shape: {"id","name","size" (${Object.keys(SIZES).filter((s) => s !== "1x1").join(", ")}),"kind" (${Object.keys(WIDGET_KINDS).join(", ")}),"color" (${WIDGET_COLORS.join(", ")}),"text","sub","date" (YYYY-MM-DD, countdown),"value","max","unit" (counter, progress),"items" (checklist),"links" ([{"label","url"}]),"art" (ascii)}.
 
 What I want changed: ${request || "(describe the change here)"}`;

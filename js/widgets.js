@@ -29,7 +29,7 @@ function fetchW(el, shell) {
     if (bat) rows.push(["battery", bat]);
     lines.replaceChildren(
       h("div", { class: "ff-me" }, h("span", { class: "accent", text: c.user }), "@", h("span", { class: "accent", text: c.host })),
-      ...rows.map(([k, v]) => h("div", { class: "ff-l" }, h("span", { class: "ff-k", text: k }), h("span", { text: v }))),
+      ...rows.map(([k, v]) => h("div", { class: "ff-l ff-" + k }, h("span", { class: "ff-k", text: k }), h("span", { text: v }))),
       h("div", { class: "ff-blocks" }, ["red", "yellow", "green", "cyan", "blue", "magenta", "fg", "muted"].map((k) => h("i", { style: { background: `var(--${k})` } }))));
   };
   update();

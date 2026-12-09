@@ -1,13 +1,16 @@
 // What the phone knows about: apps, widgets, widget sizes, AI assistants. Plain data, no DOM.
 
 export const APP_META = [
+  { id: "phone", name: "Phone", icon: "phone" },
+  { id: "messages", name: "Messages", icon: "chat" },
+  { id: "contacts", name: "Contacts", icon: "contacts" },
+  { id: "camera", name: "Camera", icon: "camera" },
+  { id: "photos", name: "Photos", icon: "omaview" },
   { id: "terminal", name: "Terminal", icon: "omarchy-terminal" },
   { id: "notes", name: "Notes", icon: "omawrite" },
   { id: "calculator", name: "Calculator", short: "Calc", icon: "omacalc" },
   { id: "clock", name: "Clock", icon: "clock" },
   { id: "weather", name: "Weather", icon: "weather" },
-  { id: "phone", name: "Phone", icon: "phone" },
-  { id: "messages", name: "Messages", icon: "chat" },
   { id: "snake", name: "Snake", icon: "snake", game: true },
   { id: "mines", name: "Mines", icon: "mines", game: true },
   { id: "bricks", name: "Bricks", icon: "bricks", game: true },

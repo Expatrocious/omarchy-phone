@@ -9,7 +9,9 @@ From [omacom/omarchy](https://github.com/omacom/omarchy) 4.6, Copyright (c) Davi
 
 - the Omarchy wordmark and icon (`logo.svg`, `logo.txt`, `icon.txt`): `icons/omarchy-logo.svg`, `icons/omarchy-icon.svg`, `js/omarchy-assets.js`, and the app icon in `icons/`
 - the theme palettes (each theme's `colors.toml`) in `js/omarchy-themes.js`
-- the arcade app icon templates (`icons/arcade/*.svg.tpl`) in `js/omarchy-assets.js`
+- the arcade and papercraft app icon templates (`icons/arcade/*.svg.tpl`, `icons/papercraft/*.svg.tpl`) in `js/omarchy-assets.js`
+
+The other papercraft icons (`js/paper-icons.js`) and pixel icons (`js/pixel-icons.js`) are this project's own drawings in those styles, under this project's MIT license.
 - the icon coloring rules of `omarchy-theme-icon-palette`, ported to JavaScript in `js/icon-palette.js`
 
 ## Omarchy theme backgrounds (MIT)

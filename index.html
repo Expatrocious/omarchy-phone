@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Omaphone">
   <meta name="theme-color" content="#1a1b26">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="An unofficial, open-source phone home screen in the style of Omarchy: its logo, 23 themes and wallpapers, pixel app icons, tiling workspaces, a terminal, games and widgets. Runs in your browser.">
+  <meta name="description" content="An unofficial, open-source phone home screen in the style of Omarchy: its logo, 23 themes and wallpapers, papercraft and arcade app icons, folders, tiling workspaces, a terminal, camera, games and widgets. Runs in your browser.">
   <title>Omarchy-style Phone (unofficial)</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -24,9 +24,8 @@
     <header id="bar">
       <div class="bar-l">
         <button id="bar-menu" type="button" aria-label="Omarchy menu" title="Menu"></button>
-        <nav id="ws" aria-label="Workspaces"></nav>
+        <button id="bar-clock" type="button" aria-label="Quick settings"></button>
       </div>
-      <button id="bar-clock" type="button" aria-label="Quick settings"></button>
       <div id="bar-r" role="button" tabindex="0" aria-label="Quick settings"></div>
     </header>
 
@@ -34,13 +33,14 @@
       <section id="home" aria-label="Home screen">
         <div id="edit-bar" hidden>
           <button id="edit-widget" type="button" class="chip">+ widget</button>
+          <button id="edit-folder" type="button" class="chip">+ folder</button>
           <button id="edit-page" type="button" class="chip">+ page</button>
           <span class="grow"></span>
           <button id="edit-done" type="button" class="btn">done</button>
         </div>
         <div id="pages"></div>
+        <button id="search" type="button" aria-label="Search apps or ask your AI"></button>
         <div id="dots" aria-label="Pages"></div>
-        <button id="search" type="button" aria-label="Search apps"></button>
         <div id="dock" aria-label="Dock"></div>
       </section>
       <section id="desk" aria-label="Open apps"></section>
@@ -48,7 +48,7 @@
 
     <nav id="nav" aria-label="Navigation">
       <button id="nav-back" type="button" aria-label="Back" title="Back"></button>
-      <button id="nav-home" type="button" aria-label="Home" title="Home"></button>
+      <button id="nav-home" type="button" aria-label="Home (hold for recent apps)" title="Home"></button>
       <button id="nav-recent" type="button" aria-label="Recent apps" title="Recent apps"></button>
     </nav>
 
@@ -58,13 +58,14 @@
 
     <div id="lock" hidden>
       <div class="lock-top">
+        <div class="lock-ic"></div>
         <div id="lock-time"></div>
         <div id="lock-date"></div>
         <div id="lock-wx"></div>
       </div>
       <div id="lock-notifs"></div>
       <div id="lock-pin"></div>
-      <div class="lock-hint">swipe up or tap to unlock</div>
+      <div class="lock-hint">swipe up to unlock</div>
     </div>
     <div id="saver" hidden></div>
     <div id="torch" hidden><span>tap anywhere to turn the torch off</span></div>

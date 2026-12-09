@@ -14,28 +14,38 @@ export const store = {
   setText(key, value) { try { localStorage.setItem(P + key, value); return true; } catch { return false; } },
 };
 
-// IndexedDB for things too big for localStorage (the user's own wallpaper photo)
+// IndexedDB for things too big for localStorage: the user's own wallpaper and the photos the camera takes
 function db() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open("omaphone", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("files");
+    const req = indexedDB.open("omaphone", 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains("files")) d.createObjectStore("files");
+      if (!d.objectStoreNames.contains("photos")) d.createObjectStore("photos", { keyPath: "id" });
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
-async function tx(mode, fn) {
+async function tx(storeName, mode, fn) {
   const d = await db();
   return new Promise((resolve, reject) => {
-    const t = d.transaction("files", mode);
-    const r = fn(t.objectStore("files"));
+    const t = d.transaction(storeName, mode);
+    const r = fn(t.objectStore(storeName));
     t.oncomplete = () => { resolve(r?.result); d.close(); };
     t.onerror = () => { reject(t.error); d.close(); };
   });
 }
 export const files = {
-  get: (key) => tx("readonly", (s) => s.get(key)).catch(() => undefined),
-  set: (key, value) => tx("readwrite", (s) => s.put(value, key)),
-  del: (key) => tx("readwrite", (s) => s.delete(key)).catch(() => {}),
+  get: (key) => tx("files", "readonly", (s) => s.get(key)).catch(() => undefined),
+  set: (key, value) => tx("files", "readwrite", (s) => s.put(value, key)),
+  del: (key) => tx("files", "readwrite", (s) => s.delete(key)).catch(() => {}),
+};
+/** Photos from the camera app: {id, t, blob}, newest first. They never leave this device unless shared. */
+export const photos = {
+  all: () => tx("photos", "readonly", (s) => s.getAll()).then((a) => (a || []).sort((x, y) => y.t - x.t)).catch(() => []),
+  add: (blob) => { const t = Date.now(); return tx("photos", "readwrite", (s) => s.put({ id: t + "-" + Math.random().toString(36).slice(2, 7), t, blob })); },
+  del: (id) => tx("photos", "readwrite", (s) => s.delete(id)).catch(() => {}),
 };
 
 /** A photo picked by the user, scaled to at most 1300px tall and stored as a JPEG blob. */
