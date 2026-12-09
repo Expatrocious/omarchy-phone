@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
@@ -8,30 +8,69 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Omaphone">
   <meta name="theme-color" content="#1a1b26">
-  <meta name="description" content="An unofficial, open-source phone web app with the look and feel of a tiling Linux desktop like Omarchy: tiling windows, workspaces, themes, a terminal, and AI customization.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="An unofficial, open-source phone home screen in the style of Omarchy: its logo, 23 themes and wallpapers, pixel app icons, tiling workspaces, a terminal, games and widgets. Runs in your browser.">
   <title>Omarchy-style Phone (unofficial)</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/jbm-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div id="boot"></div>
   <div id="phone">
-    <div id="wallpaper"></div>
+    <div id="wall" aria-hidden="true"><img id="wall-img" alt="" hidden><div id="wall-logo" hidden></div></div>
+
     <header id="bar">
-      <div class="left"><button id="menu-btn" type="button" aria-label="Menu"></button><nav id="ws" aria-label="Workspaces"></nav></div>
-      <button id="clock" type="button" aria-label="Clock"></button>
-      <div class="right"><span id="net"></span></div>
+      <div class="bar-l">
+        <button id="bar-menu" type="button" aria-label="Omarchy menu" title="Menu"></button>
+        <nav id="ws" aria-label="Workspaces"></nav>
+      </div>
+      <button id="bar-clock" type="button" aria-label="Quick settings"></button>
+      <div id="bar-r" role="button" tabindex="0" aria-label="Quick settings"></div>
     </header>
-    <main id="desk"><div id="home"></div></main>
-    <footer id="dock">
-      <button id="dock-menu" type="button" aria-label="Menu"></button>
-      <button id="search" type="button" aria-label="Search">Search apps…</button>
-      <button id="dock-close" type="button" aria-label="Home"></button>
-    </footer>
-    <div id="lock" aria-hidden="true"><div id="lock-time"></div><div id="lock-date" class="muted"></div><div class="lock-hint muted small">tap to unlock</div></div>
+
+    <main id="main">
+      <section id="home" aria-label="Home screen">
+        <div id="edit-bar" hidden>
+          <button id="edit-widget" type="button" class="chip">+ widget</button>
+          <button id="edit-page" type="button" class="chip">+ page</button>
+          <span class="grow"></span>
+          <button id="edit-done" type="button" class="btn">done</button>
+        </div>
+        <div id="pages"></div>
+        <div id="dots" aria-label="Pages"></div>
+        <button id="search" type="button" aria-label="Search apps"></button>
+        <div id="dock" aria-label="Dock"></div>
+      </section>
+      <section id="desk" aria-label="Open apps"></section>
+    </main>
+
+    <nav id="nav" aria-label="Navigation">
+      <button id="nav-back" type="button" aria-label="Back" title="Back"></button>
+      <button id="nav-home" type="button" aria-label="Home" title="Home"></button>
+      <button id="nav-recent" type="button" aria-label="Recent apps" title="Recent apps"></button>
+    </nav>
+
+    <div id="layer"></div>
+    <div id="banner" role="status" aria-live="polite"></div>
     <div id="toast" role="status" aria-live="polite"></div>
+
+    <div id="lock" hidden>
+      <div class="lock-top">
+        <div id="lock-time"></div>
+        <div id="lock-date"></div>
+        <div id="lock-wx"></div>
+      </div>
+      <div id="lock-notifs"></div>
+      <div id="lock-pin"></div>
+      <div class="lock-hint">swipe up or tap to unlock</div>
+    </div>
+    <div id="saver" hidden></div>
+    <div id="torch" hidden><span>tap anywhere to turn the torch off</span></div>
+    <div id="night" aria-hidden="true"></div>
+    <div id="dim" aria-hidden="true"></div>
+    <div id="boot"></div>
   </div>
   <noscript>This phone runs on JavaScript. Please turn it on.</noscript>
   <script type="module" src="js/main.js"></script>

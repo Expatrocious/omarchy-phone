@@ -1,7 +1,10 @@
-// Offline support: cache the app shell. Bump VERSION on every release so phones pick up the update.
-const VERSION = "omaphone-v1";
-const FILES = ["./", "index.html", "css/app.css", "js/main.js", "js/apps.js", "js/config.js", "js/themes.js", "js/layout.js",
-  "js/calc.js", "js/terminal.js", "js/icons.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
+// Offline support: cache the app shell up front and wallpapers as they are first shown.
+// Bump VERSION on every release (and list new files below) so installed phones pick up the update.
+const VERSION = "omaphone-v2.0.0";
+const JS = ["main", "apps", "calc", "catalog", "config", "dom", "games", "games-core", "icon-palette", "icons", "layout", "omarchy-assets",
+  "omarchy-themes", "pixel-icons", "store", "terminal", "themes", "widgets"].map((f) => `js/${f}.js`);
+const FILES = ["./", "index.html", "css/app.css", ...JS, "manifest.webmanifest", "fonts/jbm-regular.woff2", "fonts/jbm-bold.woff2",
+  "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "wallpapers/tokyo-night-1.webp"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -11,6 +14,12 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return; // weather etc. go straight to the network
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
+  if (e.request.method !== "GET" || url.origin !== location.origin) return; // weather, web app icons etc. go straight to the network
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => {
+    if (res.ok && url.pathname.includes("/wallpapers/")) {
+      const copy = res.clone();
+      caches.open(VERSION).then((c) => c.put(e.request, copy));
+    }
+    return res;
+  })));
 });

@@ -1,10 +1,10 @@
 # Omarchy-style Phone (unofficial)
 
-A tiling-desktop phone that runs in your browser. It brings the look and feel of a keyboard-first Linux setup like [Omarchy](https://omarchy.org/) to any phone: workspaces, tiling windows, a fuzzy launcher, themes, a terminal, and a "customize with AI" flow that works with the AI chat you already use.
+A phone home screen in the style of [Omarchy](https://omarchy.org/), running in your browser. It uses Omarchy's own logo, its 23 theme palettes and wallpapers, and its pixel app icons recolored per theme the way Omarchy does it. Add tiling workspaces, a terminal, games, widgets and a "customize with AI" flow that works with the AI chat you already use.
 
 **Try it:** https://expatrocious.github.io/omarchy-phone/
 
-> Unofficial fan project. Not affiliated with or endorsed by Omarchy, DHH or 37signals. No code, logos or artwork from Omarchy are used; the color schemes belong to their authors (credited below).
+> Unofficial fan build. Not affiliated with or endorsed by Omarchy, DHH or 37signals. Omarchy's logo, palettes, wallpapers and icons are used under their MIT license; see [NOTICE.md](NOTICE.md).
 
 ## Put it on your home screen
 
@@ -17,64 +17,73 @@ After the first visit it works offline (except weather and web apps).
 
 | | |
 |---|---|
-| **Tiling windows** | Up to 4 apps per workspace, laid out like a dwindle tiling window manager. Tap ⤢ for fullscreen, × to close. |
-| **Workspaces** | 3 to 9 of them in the top bar. Swipe left/right on the bar or empty space, or tap a number. |
-| **Launcher** | The search pill at the bottom (or swipe up). Fuzzy search over apps, web apps, themes and actions. |
-| **Menu** | The tile button: Apps, Learn, Style, Setup, System. |
-| **Apps** | Terminal, Notes, Calculator, Clock (stopwatch + timer), Weather, Themes, Web Apps, Customize with AI, About. |
-| **Terminal** | `help`, `fastfetch`, `theme nord`, `wallpaper grid`, `set gaps 12`, `open notes`, `web https://…` and more. |
-| **Themes** | Tokyo Night, Catppuccin (Mocha + Latte), Gruvbox, Nord, Everforest, Rosé Pine, Kanagawa, Jade, plus your own. Gaps, corners, borders and text size are adjustable. |
-| **Web apps** | Gmail, Google Messages, Calendar, Drive, Photos, Maps, YouTube, Keep, Meet, Claude, ChatGPT, Grok. Add any site. |
+| **Top bar** | Like Omarchy's: the Omarchy menu, workspaces 1-5 (the one on screen shows a square), the day and time, and status. Pull it down for quick settings and notifications. |
+| **Home screens** | Up to 6 pages on a 4x6 grid of widgets and pixel icons, a search line and a dock. Hold an empty spot to edit. |
+| **Widgets** | fastfetch, date & weather, clock, calendar, notes, quick toggles, a pixel pet, game scores, Conway's Life, battery, a message of the day, plus your own made with AI. |
+| **Workspaces** | Every app opens in its own numbered workspace, like Hyprland. The split button tiles up to 3 apps side by side (dwindle layout). |
+| **Apps** | Terminal, Notes, Calculator, Clock (world clock, stopwatch, timer), Weather, Phone, Messages, Themes, Settings, Web Apps, Customize with AI, About. |
+| **Games** | Snake, Mines and Bricks, drawn in your theme's colors, with best scores. |
+| **Terminal** | `fastfetch`, `omarchy-theme-set nord`, `omarchy-theme-next`, `bg next`, `btop`, `cal`, `weather`, `omasay`, `ask …`, Tab completion and history. Type `help`. |
+| **Themes** | All 23 Omarchy themes with their wallpapers, the Omarchy wordmark as a wallpaper, or your own photo. Corners, borders, gaps and text size are adjustable. |
+| **Lock & screensaver** | A lock screen with an optional PIN (stored as a salted hash), and Omarchy's screensaver: the logo decoding itself. |
+| **Web apps** | Gmail, Google Messages, Calendar, Drive, Photos, Maps, YouTube, Keep, Meet, Claude, ChatGPT, Grok, each with its own icon. Add any site. |
+
+Getting around: the **bottom bar** has back, home and recent apps (swipe it sideways to change workspace). **Swipe up** on home (or tap search) for every app; anything that isn't an app becomes a question for your AI. Keyboard: Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back.
 
 ### Google services and texting
 
 Web apps open on the real sites in your browser, so you sign in to Google (or anything else) on Google's own page. This app never sees passwords and stores nothing on a server.
 
-Texting, honestly: a web page can't send SMS or iMessage by itself. Search **"text"** in the launcher to jump into your phone's own Messages app. **Google Messages for Web** works too, but only paired with an Android phone that runs Google Messages.
+Calls and texts go through your phone's own Phone and Messages apps (`tel:` and `sms:` links): a web page can't send texts by itself.
 
 ## Customize it with AI (no API key)
 
-1. Open **Customize with AI** and describe what you want ("a warm sunset theme, bigger gaps, add Duolingo, call me Sam").
+1. Open **Customize with AI** and describe what you want ("a warm sunset theme, the Omarchy logo wallpaper, Snake on my dock, call me Sam"), or switch to **new widget** ("a countdown to my trip").
 2. Tap **Copy prompt** and paste it into Claude, ChatGPT, Gemini or Grok.
 3. Paste the reply back and tap **Apply**.
 
-The reply is a JSON config. Everything in it is checked before use: only known settings are kept, numbers are clamped, links must be `https://`, colors must be hex, and text never becomes markup. **Export config** / **Import file** back it up or move it to another phone. **Reset to stock** undoes everything except your notes.
+The reply is JSON. Everything in it is checked before use: only known settings are kept, numbers are clamped, links must be `https://`, colors must be hex, and text never becomes markup. Settings has **export**, **import** and **reset to stock**.
 
-Building a bigger change (a new app, a new widget)? See [AGENTS.md](AGENTS.md); it's written for AI coding agents.
+Building something bigger (a new app, widget or game)? See [AGENTS.md](AGENTS.md); it's written for AI coding agents.
 
 ## Privacy
 
-Everything stays in your browser's local storage on that device. The only outside request the app itself makes is Weather: it sends the place you pick to [Open-Meteo](https://open-meteo.com/) (free, no account). No analytics, no tracking, no cookies.
+Everything stays in your browser on that device: no accounts, analytics, tracking or cookies. Outside requests: Weather sends only the place you pick to [Open-Meteo](https://open-meteo.com/), and web app icons load from those sites (or from Google's and DuckDuckGo's icon servers for sites without one).
 
 ## Make your own copy
 
-It's plain HTML, CSS and JavaScript modules: no build step, no dependencies.
+Plain HTML, CSS and JavaScript modules: no build step, no runtime dependencies.
 
 ```bash
 git clone https://github.com/Expatrocious/omarchy-phone
 cd omarchy-phone
 python3 -m http.server 8000   # then open http://localhost:8000
-node --test tests/            # logic tests (Node 20+)
+node --test tests/            # logic tests (Node 22+)
+node tools/e2e.mjs            # drives headless Chromium through every screen at phone sizes
 ```
 
 To host your own for free: fork the repo, then **Settings → Pages → Deploy from a branch → main / (root)**. When you change files, bump `VERSION` in `sw.js` so installed phones pick up the update.
 
 ```
-index.html             page shell
-css/app.css            all styles (themes are CSS variables)
-js/main.js             window manager, bar, launcher, menu, gestures, lock, boot
-js/apps.js             the built-in apps
-js/config.js           default config, validation, AI prompt
-js/themes.js           color schemes and wallpapers
-js/layout.js           dwindle tiling + fuzzy search
-js/terminal.js         terminal commands
-js/calc.js             calculator parser (no eval)
-js/icons.js            inline SVG icons
-sw.js                  offline cache
+index.html               page shell
+css/app.css              all styles (every color is a theme variable)
+js/main.js               the shell: bar, home pages, workspaces and tiling, menu, search, shade, lock, screensaver
+js/apps.js               the built-in apps
+js/games.js              Snake, Mines, Bricks (rules in games-core.js)
+js/widgets.js            home-screen widgets
+js/config.js             default config, validation, AI prompts
+js/themes.js             palettes, CSS variables, wallpapers
+js/icon-palette.js       Omarchy's icon coloring rules
+js/pixel-icons.js        the pixel icons drawn for this project
+js/omarchy-*.js          generated from Omarchy's files by tools/build-assets.py
+js/terminal.js           terminal commands and Tab completion
+sw.js                    offline cache
 ```
+
+`tools/build-assets.py` regenerates the themes, wallpapers, icons and font subsets from an Omarchy install (`/usr/share/omarchy`).
 
 ## Credits
 
-Inspired by [Omarchy](https://omarchy.org/) and by phone-as-desktop experiments. Color schemes: [Tokyo Night](https://github.com/folke/tokyonight.nvim), [Catppuccin](https://catppuccin.com/), [Gruvbox](https://github.com/morhetz/gruvbox), [Nord](https://www.nordtheme.com/), [Everforest](https://github.com/sainnhe/everforest), [Rosé Pine](https://rosepinetheme.com/), [Kanagawa](https://github.com/rebelot/kanagawa.nvim). Weather by [Open-Meteo](https://open-meteo.com/).
+Logo, themes, wallpapers and app icon designs: [Omarchy](https://github.com/omacom/omarchy) by David Heinemeier Hansson and contributors (MIT). Font: [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL OFL 1.1). Ideas from the community Omamobile project and the people running Omarchy on real phones. Weather by [Open-Meteo](https://open-meteo.com/).
 
-MIT licensed. See [LICENSE](LICENSE).
+This project's own code is MIT licensed; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

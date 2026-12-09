@@ -1,0 +1,119 @@
+// App icons. Omarchy's own apps use Omarchy's arcade icons (js/omarchy-assets.js); the rest are drawn here
+// on the same 16x16 grid of 28-unit pixels and in the same color roles, so every theme recolors them alike.
+import { ARCADE } from "./omarchy-assets.js";
+
+const ROLE = { m: "icon_main", e: "icon_main_end", k: "icon_mark", p: "icon_paper", b: "icon_body", g: "icon_edge", i: "icon_ink",
+  s: "icon_shadow", r: "icon_red", o: "icon_orange" };
+
+function grid(draw) {
+  const g = Array.from({ length: 16 }, () => Array(16).fill(""));
+  const set = (x, y, c) => { if (x >= 0 && x < 16 && y >= 0 && y < 16) g[y][x] = c; };
+  const api = {
+    px: set,
+    rect: (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) set(i, j, c); },
+    disc: (cx, cy, r, c) => { for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) if ((i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2 <= r * r) set(i, j, c); },
+    clear: (x, y, w = 1, h = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) set(i, j, ""); },
+    // a 1px dark rim around everything drawn so far, like the arcade icons' outlines
+    outline: (c = "s") => {
+      const filled = (i, j) => i >= 0 && i < 16 && j >= 0 && j < 16 && g[j][i] && g[j][i] !== "*";
+      for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++)
+        if (!g[j][i] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => filled(i + dx, j + dy))) g[j][i] = "*";
+      for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) if (g[j][i] === "*") g[j][i] = c;
+    },
+  };
+  draw(api);
+  return g;
+}
+
+function toSVG(g) {
+  const paths = {};
+  g.forEach((row, y) => {
+    for (let x = 0; x < 16;) {
+      const c = row[x];
+      if (!c) { x++; continue; }
+      let x2 = x;
+      while (x2 < 16 && row[x2] === c) x2++;
+      (paths[c] ||= []).push(`M${x} ${y}h${x2 - x}v1h${x - x2}z`);
+      x = x2;
+    }
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" shape-rendering="crispEdges"><g transform="translate(32 32) scale(28)">${
+    Object.entries(paths).map(([c, d]) => `<path fill="{{${ROLE[c]}}}" d="${d.join("")}"/>`).join("")}</g></svg>`;
+}
+
+// A framed "screen" like Omarchy's terminal icon: an edge-colored frame, two mark dots top right
+const screen = (d) => { d.rect(0, 1, 16, 14, "g"); d.rect(1, 3, 14, 11, "b"); d.rect(1, 2, 14, 1, "g"); d.px(12, 2, "k"); d.px(14, 2, "k"); };
+
+const DRAW = {
+  phone: (d) => {
+    d.rect(2, 1, 4, 5, "m"); d.rect(3, 6, 3, 2, "m"); d.rect(4, 8, 3, 1, "m"); d.rect(5, 9, 3, 1, "m");
+    d.rect(6, 10, 3, 1, "m"); d.rect(7, 11, 3, 1, "m"); d.rect(9, 10, 5, 4, "m");
+    d.rect(3, 2, 1, 3, "e"); d.rect(10, 11, 3, 1, "e");
+    d.outline();
+  },
+  chat: (d) => {
+    d.rect(1, 2, 14, 9, "m"); d.clear(1, 2); d.clear(14, 2); d.clear(1, 10); d.clear(14, 10);
+    d.rect(3, 11, 3, 1, "m"); d.rect(3, 12, 2, 1, "m"); d.px(3, 13, "m");
+    for (const x of [4, 7, 10]) d.rect(x, 5, 2, 2, "p");
+    d.outline();
+  },
+  weather: (d) => {
+    d.disc(5.5, 5.5, 3.2, "o");
+    for (const [x, y] of [[5, 0], [0, 5], [1, 1], [9, 1], [1, 9]]) d.px(x, y, "o");
+    d.disc(7.5, 10.5, 3, "p"); d.disc(11, 9.5, 3.5, "p"); d.rect(4, 11, 11, 3, "p");
+    d.rect(5, 12, 9, 1, "e");
+    d.outline();
+  },
+  clock: (d) => {
+    d.disc(8, 8, 7, "p");
+    for (const [x, y] of [[7, 2], [8, 2], [13, 7], [13, 8], [7, 13], [8, 13], [2, 7], [2, 8]]) d.px(x, y, "i");
+    d.rect(7, 4, 2, 4, "m"); d.rect(9, 7, 3, 2, "k");
+    d.outline();
+  },
+  settings: (d) => {
+    d.disc(8, 8, 5.2, "m");
+    for (const [x, y, w, h] of [[6, 1, 4, 3], [6, 12, 4, 3], [1, 6, 3, 4], [12, 6, 3, 4], [2, 2, 3, 3], [11, 2, 3, 3], [2, 11, 3, 3], [11, 11, 3, 3]]) d.rect(x, y, w, h, "m");
+    d.disc(8, 8, 2.3, "b");
+    d.outline();
+  },
+  themes: (d) => {
+    d.disc(8, 8.5, 6.6, "p"); d.disc(10.5, 11.5, 1.8, "");
+    d.rect(4, 4, 2, 2, "r"); d.rect(7, 3, 2, 2, "o"); d.rect(10, 4, 2, 2, "k"); d.rect(3, 8, 2, 2, "m");
+    d.outline();
+  },
+  snake: (d) => {
+    screen(d);
+    d.rect(3, 5, 6, 1, "m"); d.rect(3, 6, 1, 3, "m"); d.rect(3, 8, 7, 1, "m"); d.rect(9, 9, 1, 3, "m"); d.rect(5, 11, 5, 1, "m");
+    d.px(4, 11, "k"); d.px(12, 6, "r"); d.px(12, 5, "o");
+  },
+  mines: (d) => {
+    d.disc(8, 8.5, 4.4, "m");
+    d.rect(7, 1, 2, 3, "m"); d.rect(7, 13, 2, 3, "m"); d.rect(1, 7, 3, 2, "m"); d.rect(12, 7, 3, 2, "m");
+    d.rect(3, 3, 2, 2, "m"); d.rect(11, 3, 2, 2, "m"); d.rect(3, 12, 2, 2, "m"); d.rect(11, 12, 2, 2, "m");
+    d.rect(5, 6, 2, 2, "p"); d.px(7, 6, "e");
+    d.outline();
+  },
+  bricks: (d) => {
+    screen(d);
+    d.rect(2, 4, 3, 1, "r"); d.rect(6, 4, 3, 1, "o"); d.rect(10, 4, 4, 1, "k");
+    d.rect(2, 6, 4, 1, "m"); d.rect(7, 6, 3, 1, "r"); d.rect(11, 6, 3, 1, "o");
+    d.rect(7, 9, 2, 2, "p"); d.rect(5, 12, 6, 1, "m");
+  },
+  pet: (d) => {
+    d.rect(3, 4, 10, 9, "m"); d.clear(3, 4); d.clear(12, 4); d.rect(4, 13, 2, 1, "m"); d.rect(10, 13, 2, 1, "m");
+    d.px(4, 2, "k"); d.px(5, 3, "k"); d.px(11, 2, "k"); d.px(10, 3, "k");
+    d.rect(5, 7, 2, 2, "b"); d.rect(9, 7, 2, 2, "b"); d.px(5, 7, "p"); d.px(9, 7, "p"); d.rect(7, 10, 2, 1, "r");
+    d.outline();
+  },
+};
+
+export const PIXEL = Object.fromEntries(Object.entries(DRAW).map(([name, draw]) => [name, toSVG(grid(draw))]));
+
+/** Every app icon template (Omarchy's arcade ones and ours), with {{icon_role}} placeholders. */
+export const ICON_TEMPLATES = { ...ARCADE, ...PIXEL };
+
+/** A ready SVG string in the given colors (from iconRoles). */
+export function iconSVG(name, roles) {
+  const t = ICON_TEMPLATES[name] || ICON_TEMPLATES.omarchy;
+  return t.replace(/\{\{(\w+)\}\}/g, (_, k) => roles[k] || "#888888");
+}

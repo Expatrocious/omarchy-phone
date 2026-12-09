@@ -1,47 +1,81 @@
-// Color themes. Palettes follow each scheme's published colors (Tokyo Night, Catppuccin, Gruvbox, Nord,
-// Everforest, Rosé Pine, Kanagawa); "Jade" is this project's own.
-export const THEMES = {
-  "tokyo-night": { name: "Tokyo Night", bg: "#1a1b26", surface: "#24283b", fg: "#c0caf5", muted: "#565f89", accent: "#7aa2f7", alt: "#bb9af7", green: "#9ece6a", red: "#f7768e", yellow: "#e0af68" },
-  "catppuccin": { name: "Catppuccin", bg: "#1e1e2e", surface: "#313244", fg: "#cdd6f4", muted: "#6c7086", accent: "#b4befe", alt: "#f5c2e7", green: "#a6e3a1", red: "#f38ba8", yellow: "#f9e2af" },
-  "catppuccin-latte": { name: "Catppuccin Latte", light: true, bg: "#eff1f5", surface: "#e6e9ef", fg: "#4c4f69", muted: "#8c8fa1", accent: "#1e66f5", alt: "#8839ef", green: "#40a02b", red: "#d20f39", yellow: "#df8e1d" },
-  "gruvbox": { name: "Gruvbox", bg: "#282828", surface: "#3c3836", fg: "#ebdbb2", muted: "#928374", accent: "#d79921", alt: "#d3869b", green: "#b8bb26", red: "#fb4934", yellow: "#fabd2f" },
-  "nord": { name: "Nord", bg: "#2e3440", surface: "#3b4252", fg: "#eceff4", muted: "#616e88", accent: "#88c0d0", alt: "#b48ead", green: "#a3be8c", red: "#bf616a", yellow: "#ebcb8b" },
-  "everforest": { name: "Everforest", bg: "#2d353b", surface: "#343f44", fg: "#d3c6aa", muted: "#859289", accent: "#a7c080", alt: "#d699b6", green: "#a7c080", red: "#e67e80", yellow: "#dbbc7f" },
-  "rose-pine": { name: "Rosé Pine", bg: "#191724", surface: "#1f1d2e", fg: "#e0def4", muted: "#6e6a86", accent: "#ebbcba", alt: "#c4a7e7", green: "#9ccfd8", red: "#eb6f92", yellow: "#f6c177" },
-  "kanagawa": { name: "Kanagawa", bg: "#1f1f28", surface: "#2a2a37", fg: "#dcd7ba", muted: "#727169", accent: "#7e9cd8", alt: "#957fb8", green: "#98bb6c", red: "#c34043", yellow: "#e6c384" },
-  "jade": { name: "Jade", bg: "#0f1714", surface: "#17231e", fg: "#d7e8df", muted: "#6f8a7e", accent: "#8bcbb1", alt: "#e5b567", green: "#8bcbb1", red: "#e07a7a", yellow: "#e5b567" },
-};
+// Themes: Omarchy's own palettes (generated into omarchy-themes.js from each theme's colors.toml) plus the
+// user's custom ones, the CSS variables they set, their app-icon colors and their wallpapers.
+import { OMARCHY_THEMES, THEME_ORDER } from "./omarchy-themes.js";
+import { iconRoles, mix } from "./icon-palette.js";
 
-export const THEME_KEYS = ["bg", "surface", "fg", "muted", "accent", "alt", "green", "red", "yellow"];
+export const PALETTE_KEYS = ["accent", "selection", "muted", "background", "dark_background", "darker_background", "lighter_background",
+  "foreground", "dark_foreground", "light_foreground", "bright_foreground", "red", "yellow", "orange", "green", "cyan", "blue", "magenta",
+  "brown", "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta"];
+// What a custom theme must give; everything else is mixed from these
+export const REQUIRED_KEYS = ["background", "foreground", "accent", "red", "green", "yellow", "blue", "magenta", "cyan"];
 
-export const WALLPAPERS = ["aurora", "grid", "dots", "horizon", "solid"];
+export const ALL_WALLPAPERS = THEME_ORDER.flatMap((id) => OMARCHY_THEMES[id].wallpapers.map((w) => w.file));
 
-/** All themes: built-in plus the user's custom ones (custom ids win). */
+/** Fill in the palette keys a custom theme left out. Returns {colors, missing}. */
+export function completePalette(p, mode) {
+  const bg = p.background, fg = p.foreground, dark = mode !== "light";
+  const derived = {
+    selection: mix(bg, p.accent, 0.25),
+    muted: mix(bg, fg, 0.35),
+    dark_background: dark ? mix(bg, "#000000", 0.25) : mix(bg, fg, 0.06),
+    darker_background: dark ? mix(bg, "#000000", 0.45) : mix(bg, fg, 0.12),
+    lighter_background: mix(bg, fg, 0.08),
+    dark_foreground: mix(fg, bg, 0.45),
+    light_foreground: mix(fg, bg, 0.12),
+    bright_foreground: dark ? mix(fg, "#ffffff", 0.35) : mix(fg, "#000000", 0.35),
+    orange: mix(p.red, p.yellow, 0.5),
+  };
+  derived.brown = mix(p.orange || derived.orange, bg, 0.45);
+  for (const k of ["red", "yellow", "green", "cyan", "blue", "magenta"]) derived["bright_" + k] = mix(p[k], dark ? "#ffffff" : "#000000", 0.15);
+  const colors = {}, missing = [];
+  for (const k of PALETTE_KEYS) {
+    if (p[k]) colors[k] = p[k];
+    else { colors[k] = derived[k]; missing.push(k); }
+  }
+  return { colors, missing };
+}
+
+/** Every theme by id: Omarchy's in their order, then the user's custom ones. */
 export function allThemes(config) {
-  const out = { ...THEMES };
-  for (const t of config?.customThemes || []) out[t.id] = t;
+  const out = {};
+  for (const id of THEME_ORDER) out[id] = { id, ...OMARCHY_THEMES[id] };
+  for (const t of config?.customThemes || []) {
+    const { colors, missing } = completePalette(t, t.mode);
+    out[t.id] = { id: t.id, name: t.name, mode: t.mode, colors, missing, wallpapers: [], custom: true };
+  }
   return out;
 }
 
-/** CSS background for a wallpaper style in a theme. */
-export function wallpaperCSS(style, t) {
-  switch (style) {
-    case "grid":
-      return `linear-gradient(${t.bg}00, ${t.bg}),
-        repeating-linear-gradient(0deg, ${t.muted}22 0 1px, transparent 1px 32px),
-        repeating-linear-gradient(90deg, ${t.muted}22 0 1px, transparent 1px 32px), ${t.bg}`;
-    case "dots":
-      return `radial-gradient(${t.muted}55 1.2px, transparent 1.6px) 0 0/22px 22px, ${t.bg}`;
-    case "horizon":
-      return `radial-gradient(120% 60% at 50% 105%, ${t.accent}55, transparent 60%),
-        radial-gradient(80% 40% at 50% 100%, ${t.alt}44, transparent 70%),
-        linear-gradient(180deg, ${t.bg}, ${t.surface})`;
-    case "solid":
-      return t.bg;
-    case "aurora":
-    default:
-      return `radial-gradient(90% 55% at 15% 10%, ${t.accent}40, transparent 60%),
-        radial-gradient(70% 50% at 90% 35%, ${t.alt}38, transparent 60%),
-        radial-gradient(80% 45% at 40% 95%, ${t.green}30, transparent 65%), ${t.bg}`;
-  }
+export function getTheme(config) {
+  const all = allThemes(config);
+  return all[config.theme] || all["tokyo-night"];
 }
+
+const ROLE_CACHE = new Map();
+export function themeIconRoles(t) {
+  const key = t.id + JSON.stringify(t.colors);
+  if (!ROLE_CACHE.has(key)) ROLE_CACHE.set(key, iconRoles(t.colors, t.mode, t.missing) || iconRoles(OMARCHY_THEMES["tokyo-night"].colors, "dark"));
+  return ROLE_CACHE.get(key);
+}
+
+/** CSS custom properties for a theme. */
+export function themeVars(t) {
+  const c = t.colors;
+  return {
+    "--bg": c.background, "--bg-dark": c.dark_background, "--bg-darker": c.darker_background, "--bg-light": c.lighter_background,
+    "--fg": c.foreground, "--fg-dim": c.dark_foreground, "--fg-light": c.light_foreground, "--fg-bright": c.bright_foreground,
+    "--muted": c.muted, "--sel": c.selection, "--accent": c.accent, "--on-accent": c.background,
+    "--red": c.red, "--orange": c.orange, "--yellow": c.yellow, "--green": c.green, "--cyan": c.cyan, "--blue": c.blue,
+    "--magenta": c.magenta, "--brown": c.brown,
+  };
+}
+
+/** What to show behind the home screen: an Omarchy wallpaper, the wordmark on the theme color, or the user's photo. */
+export function resolveWallpaper(config, t) {
+  const w = config.wallpaper;
+  if (w === "photo") return { kind: "photo" };
+  if (w === "logo") return { kind: "logo" };
+  if (w !== "auto" && ALL_WALLPAPERS.includes(w)) return { kind: "image", file: w };
+  return t.wallpapers.length ? { kind: "image", file: t.wallpapers[0].file } : { kind: "logo" };
+}
+export const wallpaperUrl = (file, thumb = false) => `wallpapers/${thumb ? "thumbs/" : ""}${file}`;

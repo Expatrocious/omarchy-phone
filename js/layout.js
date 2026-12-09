@@ -1,6 +1,7 @@
 // Dwindle tiling (Hyprland's default): each new window splits the remaining space along its longer side.
-// On a portrait phone: 1 = full screen, 2 = top/bottom, 3 = top + bottom split left/right, 4 = ...
-export const MAX_WINDOWS = 4;
+// On a portrait phone: 1 = full screen, 2 = top/bottom, 3 = top + bottom split left/right.
+export const MAX_WINDOWS = 3;
+export const MAX_WORKSPACES = 9;
 
 export function dwindle(n, rect, gap) {
   const out = [];
@@ -20,7 +21,25 @@ export function dwindle(n, rect, gap) {
   return out;
 }
 
-/** Small fuzzy matcher for the launcher: all query letters in order; earlier, tighter matches score lower. */
+/** Home-screen grid: place items (sizes [w, h]) first-fit, left to right, top to bottom. null = doesn't fit. */
+export const COLS = 4, ROWS = 6;
+export function packPage(sizes, cols = COLS, rows = ROWS) {
+  const used = Array.from({ length: rows }, () => Array(cols).fill(false));
+  const free = (x, y, w, h) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (used[j][i]) return false;
+    return true;
+  };
+  return sizes.map(([w, h]) => {
+    for (let y = 0; y + h <= rows; y++) for (let x = 0; x + w <= cols; x++) {
+      if (!free(x, y, w, h)) continue;
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) used[j][i] = true;
+      return { x, y, w, h };
+    }
+    return null;
+  });
+}
+
+/** Small fuzzy matcher for search: all query letters in order; earlier, tighter matches score lower. */
 export function fuzzyScore(query, target) {
   const q = query.toLowerCase().replace(/\s+/g, ""), t = target.toLowerCase();
   if (!q) return 0;

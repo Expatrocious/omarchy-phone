@@ -1,0 +1,276 @@
+// End-to-end check: serves the app, drives headless Chromium over the DevTools protocol at phone sizes,
+// walks through every app and overlay, and fails on any page error. Screenshots are optional.
+//   node tools/e2e.mjs [--shots DIR] [--viewports 375x667,390x844,430x932] [--only name,name]
+// Needs Node 22+ (global WebSocket) and a Chromium/Chrome binary (CHROME=/path to pick one).
+import { spawn } from "node:child_process";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? true : all[i + 1] ?? true]] : a), []));
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const VIEWPORTS = String(args.viewports || "375x667,390x844,430x932").split(",").map((v) => v.split("x").map(Number));
+const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
+const SHOTS = typeof args.shots === "string" ? path.resolve(args.shots) : null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- static server ----------
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
+const served = [];
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (p.endsWith("/")) p += "index.html";
+  const file = path.join(ROOT, path.normalize(p));
+  if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, data) => {
+    served.push([p, err ? 404 : 200]);
+    if (err) { res.writeHead(404); return res.end("not found"); }
+    res.writeHead(200, { "content-type": MIME[path.extname(file)] || "application/octet-stream", "cache-control": "no-store" });
+    res.end(data);
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+
+// ---------- browser ----------
+const profile = fs.mkdtempSync(path.join(SHOTS || os.tmpdir(), "e2e-profile-"));
+const bin = process.env.CHROME || ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable"].find((b) => fs.existsSync(b));
+const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
+  "--disable-extensions", "--disable-sync", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"],
+{ stdio: ["ignore", "ignore", "pipe"] });
+const wsUrl = await new Promise((resolve, reject) => {
+  let buf = "";
+  chrome.stderr.on("data", (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) resolve(m[1]); });
+  setTimeout(() => reject(new Error("Chromium did not start:\n" + buf.slice(-800))), 20000);
+});
+const ws = new WebSocket(wsUrl);
+await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+let seq = 0;
+const pending = new Map(), listeners = new Set();
+ws.onmessage = (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result); }
+  else for (const f of listeners) f(m);
+};
+const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+  const id = ++seq;
+  pending.set(id, { resolve, reject });
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+});
+
+let failures = 0, warnings = 0;
+const ok = (cond, what) => { if (cond) console.log("  ok   " + what); else { failures++; console.log("  FAIL " + what); } };
+const warn = (what) => { warnings++; console.log("  warn " + what); };
+
+async function session([W, H]) {
+  const { browserContextId } = await send("Target.createBrowserContext");
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const S = (m, p) => send(m, p, sessionId);
+  const errors = [];
+  const onMsg = (m) => {
+    if (m.sessionId !== sessionId) return;
+    if (m.method === "Runtime.exceptionThrown") errors.push("exception: " + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    if (m.method === "Runtime.consoleAPICalled" && ["error", "assert"].includes(m.params.type)) errors.push("console: " + m.params.args.map((a) => a.value ?? a.description).join(" "));
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") {
+      const u = m.params.entry.url || "";
+      if (!u || u.startsWith(BASE)) errors.push("log: " + m.params.entry.text + " " + u);
+    }
+  };
+  listeners.add(onMsg);
+  await S("Page.enable");
+  await S("Runtime.enable");
+  await S("Log.enable");
+  await S("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 2, mobile: true });
+  await S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await S("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1" });
+  const js = async (expr) => {
+    const r = await S("Runtime.evaluate", { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const shot = async (name) => {
+    if (!SHOTS) return;
+    await sleep(60);
+    const { data } = await S("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(SHOTS, `${W}x${H}-${name}.png`), Buffer.from(data, "base64"));
+  };
+  const until = async (expr, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(`return !!(${expr})`)) return true; await sleep(60); } return false; };
+  const touchSwipe = async (x0, y0, x1, y1) => {
+    await S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0 }] });
+    for (let i = 1; i <= 6; i++) await S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + ((x1 - x0) * i) / 6, y: y0 + ((y1 - y0) * i) / 6 }] });
+    await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  return { S, js, shot, until, errors, touchSwipe, close: async () => { listeners.delete(onMsg); await send("Target.disposeBrowserContext", { browserContextId }); } };
+}
+
+const STEPS = [
+  ["boot", async ({ js, until, shot }) => {
+    ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "boots and the splash goes away");
+    await js("await document.fonts.ready");
+    ok(await js("return document.fonts.check('13px JBM')"), "JetBrains Mono loaded");
+    ok(await js("return document.querySelectorAll('.page').length === 3"), "three home pages");
+    ok(await js("return document.querySelectorAll('.page[data-page=\"0\"] .home-item').length === 6"), "page 1 has its six items");
+    ok(await js("return document.querySelectorAll('#ws .ws').length === 5 && !!document.querySelector('#ws .ws.on .ws-sq')"), "workspaces 1-5 with the square on the current one");
+    ok(await js("return [...document.querySelectorAll('img[data-icon]')].every((i) => i.complete && i.naturalWidth > 0)"), "every pixel app icon renders");
+    ok(await js("return document.documentElement.scrollWidth <= innerWidth"), "nothing overflows sideways");
+    await sleep(1200);
+    await shot("home1");
+  }],
+  ["pages", async ({ js, shot }) => {
+    for (const i of [1, 2]) {
+      await js(`document.getElementById('pages').scrollTo({ left: ${i} * innerWidth, behavior: 'instant' })`);
+      await sleep(400);
+      await shot("home" + (i + 1));
+    }
+    const clipped = await js(`return [...document.querySelectorAll('.widget')].filter((w) => { const c = w.querySelector(':scope > :not(.box-t):not(.ed)'); return c && c.scrollHeight > c.clientHeight + 2; }).map((w) => w.className)`);
+    if (clipped.length) warn("widgets with clipped content: " + clipped.join(", "));
+    await js("document.getElementById('pages').scrollTo({ left: 0, behavior: 'instant' })");
+  }],
+  ["menu", async ({ js, shot }) => {
+    await js("document.getElementById('bar-menu').click()");
+    await sleep(250);
+    ok(await js("return document.querySelectorAll('.menu-item').length >= 7"), "Omarchy menu lists its entries");
+    await shot("menu");
+    await js("[...document.querySelectorAll('.menu-item')].find((b) => b.textContent.includes('Style')).click()");
+    await sleep(200);
+    ok(await js("return document.querySelector('.menu-head').textContent.includes('Style')"), "menu opens a submenu");
+    await js("omaphone.closeOverlays()");
+  }],
+  ["drawer", async ({ js, shot }) => {
+    await js("document.getElementById('search').click() || omaphone.openDrawer()");
+    await sleep(300);
+    await shot("drawer");
+    await js("const i = document.querySelector('.drawer-in'); i.value = 'sna'; i.dispatchEvent(new Event('input'))");
+    await sleep(100);
+    ok(await js("return document.querySelector('.result')?.textContent.includes('Snake')"), "search finds Snake");
+    await shot("drawer-search");
+    await js("omaphone.closeOverlays()");
+  }],
+  ["shade", async ({ js, shot }) => {
+    await js("document.getElementById('bar-clock').click()");
+    await sleep(300);
+    ok(await js("return document.querySelectorAll('.qs').length === 6"), "quick settings show six tiles");
+    await shot("shade");
+    await js("omaphone.closeOverlays()");
+  }],
+  ["terminal", async ({ js, shot }) => {
+    await js("omaphone.openApp('terminal')");
+    await sleep(400);
+    ok(await js("return !!document.querySelector('.term-out .tl-fetch svg') && document.querySelector('.term-out').textContent.includes('Omarchy')"), "terminal starts with fastfetch and the logo");
+    await js("const i = document.querySelector('.term-input'); i.value = 'help'; i.form.requestSubmit()");
+    await sleep(120);
+    ok(await js("return document.querySelector('.term-out').textContent.includes('Commands')"), "help lists commands");
+    await js("const i = document.querySelector('.term-input'); i.value = 'clear'; i.form.requestSubmit(); i.value = 'fastfetch'; i.form.requestSubmit(); i.blur()");
+    await sleep(150);
+    ok(await js("return !!document.querySelector('#ws .ws.on .ws-sq') && document.querySelector('#ws .ws.busy') !== null"), "workspace 1 is busy and on screen");
+    await shot("terminal");
+  }],
+  ["apps", async ({ js, shot }) => {
+    for (const id of ["notes", "calculator", "clock", "weather", "phone", "messages", "themes", "settings", "webapps", "ai", "about"]) {
+      await js(`omaphone.openApp('${id}')`);
+      await sleep(id === "themes" ? 700 : 350);
+      ok(await js(`const w = document.querySelector('.win[data-app="${id}"]:not(.away)'); return !!w && w.querySelector('.win-body').children.length > 0`), `${id} opens`);
+      if (id === "calculator") {
+        await js("for (const k of ['1','2','×','3','=']) [...document.querySelectorAll('.calc-pad .key')].find((b) => b.textContent === k).click()");
+        ok(await js("return document.querySelector('.calc-res').textContent === '36'"), "calculator: 12×3 = 36");
+      }
+      await shot(id);
+    }
+    ok(await js("return omaphone.state.spaces.length === 9"), "nine workspaces at most");
+  }],
+  ["games", async ({ js, shot }) => {
+    await js("omaphone.openApp('snake')");
+    await sleep(400);
+    await js("document.querySelector('.win[data-app=snake] .game-stage').click()");
+    await sleep(1500);
+    await shot("snake");
+    await js("omaphone.openApp('mines')");
+    await sleep(300);
+    await js("const g = document.querySelector('.mines-grid'); const c = g.children[40]; c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); c.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))");
+    await sleep(200);
+    ok(await js("return document.querySelectorAll('.mc.open').length > 1"), "mines: first tap opens a safe area");
+    await shot("mines");
+    await js("omaphone.openApp('bricks')");
+    await sleep(500);
+    await shot("bricks");
+  }],
+  ["tiling", async ({ js, shot }) => {
+    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) w.el.querySelector('.win-b:last-child').click()");
+    await sleep(300);
+    ok(await js("return omaphone.state.spaces.length === 0 && omaphone.state.cur === -1 && !document.getElementById('phone').classList.contains('in-app')"), "closing every window goes home");
+    await js("omaphone.openApp('terminal'); omaphone.openApp('notes', { split: true }); omaphone.openApp('calculator', { split: true })");
+    await sleep(400);
+    const r = await js("return [...document.querySelectorAll('.win:not(.away)')].map((w) => w.getBoundingClientRect().toJSON())");
+    const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    ok(r.length === 3 && !overlap(r[0], r[1]) && !overlap(r[0], r[2]) && !overlap(r[1], r[2]), "three tiled windows share one workspace without overlapping");
+    await shot("tiling");
+    await js("omaphone.openSwitcher()");
+    await sleep(300);
+    await shot("switcher");
+    await js("omaphone.closeOverlays()");
+  }],
+  ["themes", async ({ js, shot }) => {
+    await js("omaphone.switchTo(-1)");
+    for (const t of ["catppuccin-latte", "gruvbox", "rose-pine", "matte-black"]) {
+      await js(`omaphone.setTheme('${t}')`);
+      await sleep(700);
+      await shot("theme-" + t);
+    }
+    ok(await js("return getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().length > 0"), "theme variables set");
+    await js("omaphone.shell.setWallpaper('logo')");
+    await sleep(300);
+    await shot("wallpaper-logo");
+    await js("omaphone.setTheme('tokyo-night'); omaphone.shell.setWallpaper('auto')");
+  }],
+  ["edit", async ({ js, shot }) => {
+    await js("omaphone.editHome(true)");
+    await sleep(300);
+    ok(await js("return document.querySelectorAll('.ed').length > 0"), "edit mode shows move/remove controls");
+    await shot("edit");
+    await js("omaphone.editHome(false); omaphone.widgetSheet()");
+    await sleep(300);
+    await shot("widgets");
+    await js("omaphone.closeOverlays()");
+  }],
+  ["lock", async ({ js, shot }) => {
+    await js("omaphone.notify('Timer done', 'Your 5 minute timer is up.', { app: 'clock' })");
+    await sleep(600);
+    await shot("banner");
+    await js("omaphone.showLock()");
+    await sleep(500);
+    await shot("lock");
+    await js("omaphone.tryUnlock()");
+    await sleep(500);
+    ok(await js("return document.getElementById('lock').hidden"), "lock screen unlocks without a PIN");
+    await js("omaphone.screensaver()");
+    await sleep(2500);
+    await shot("screensaver");
+    await js("omaphone.stopSaver()");
+  }],
+];
+
+for (const vp of VIEWPORTS) {
+  console.log(`\n${vp[0]}x${vp[1]}`);
+  const s = await session(vp);
+  await s.S("Page.navigate", { url: BASE });
+  for (const [name, fn] of STEPS) {
+    if (ONLY && !ONLY.has(name) && name !== "boot") continue;
+    try { await fn(s); } catch (e) { failures++; console.log(`  FAIL ${name}: ${e.message}`); }
+  }
+  ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
+  await s.close();
+}
+const missing = served.filter(([, c]) => c === 404).map(([p]) => p);
+ok(!missing.length, "no missing files" + (missing.length ? ": " + [...new Set(missing)].join(", ") : ""));
+
+ws.close();
+chrome.kill();
+server.close();
+await sleep(300);
+fs.rmSync(profile, { recursive: true, force: true });
+console.log(`\n${failures ? failures + " failed" : "all passed"}${warnings ? `, ${warnings} warnings` : ""}`);
+process.exit(failures ? 1 : 0);
