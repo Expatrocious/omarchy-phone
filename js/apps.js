@@ -642,7 +642,8 @@ function settings(body, shell) {
 function aboutList(shell) {
   const ua = navigator.userAgent;
   const ios = ua.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))? like Mac/), android = ua.match(/Android ([\d.]+)/);
-  const system = ios ? `iOS ${ios[1]}.${ios[2]}${ios[3] ? "." + ios[3] : ""}` : android ? `Android ${android[1]}` : /Mac OS X/.test(ua) ? "macOS"
+  const safari = ua.match(/Version\/(\d+)\.(\d+)/); // Safari 26+ keeps saying "OS 18_6"; its own version is the iOS version
+  const system = ios && safari && Number(safari[1]) >= 26 ? `iOS ${safari[1]}.${safari[2]}` : ios ? `iOS ${ios[1]}.${ios[2]}${ios[3] ? "." + ios[3] : ""}` : android ? `Android ${android[1]}` : /Mac OS X/.test(ua) ? "macOS"
     : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "unknown";
   const browser = /EdgA?\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? (/Chromium/.test(ua) ? "Chromium" : "Chrome") : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "a browser";
   const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;

@@ -289,7 +289,7 @@ function renderBarRight() {
   if (quick.night) items.push(ico("moon"));
   if (quick.awake) items.push(ico("eye"));
   if (!quick.sound) items.push(ico("mute"));
-  items.push(ico(navigator.onLine ? "wifi" : "offline"));
+  items.push(ico(navigator.onLine ? "wifi" : "offline", "net"));
   const b = batteryInfo();
   if (b) items.push(h("span", { class: "bat" }, h("span", { text: Math.round(b.level * 100) + "%" }), ico(b.charging ? "charging" : "battery")));
   $("#bar-r").replaceChildren(...items);
@@ -1041,17 +1041,24 @@ function boot() {
 }
 
 // ---------------- fitting the screen ----------------
-// An iPhone home-screen app is laid out one status bar short of the screen (WebKit), which left an empty band
-// under the nav bar (68 points on an iPhone Air). There the phone is sized to the whole screen instead.
-// Phones with their own home bar (a bottom safe area) get a home button instead of a second pill.
+// An iPhone home-screen app starts one status bar short of the screen (an empty band at the bottom, 68 points on an
+// iPhone Air) and grows to the whole screen within a second only when the page's root is as tall as the screen
+// (100vh, see app.css): iOS then fires resize and everything is laid out again. Nothing is drawn below the short
+// height before that, so the phone just follows the window (fixed, inset 0) and never forces a height of its own.
+// iOS 27 also blurs whatever sits right under its status bar, so the top keeps 20 px clear of it (as Samsung's
+// TryGalaxy does: iOS 27, or a version the browser doesn't say). Phones with their own home bar (a bottom safe
+// area) get a home button instead of a second pill.
 const iosApp = navigator.standalone === true;
+function iosVersion() {
+  const ua = navigator.userAgent, v = /Version\/(\d+)/.exec(ua), os = /OS (\d+)_/.exec(ua);
+  return v ? Number(v[1]) : os && Number(os[1]) < 18 ? Number(os[1]) : 0; // Safari 26+ freezes "OS 18_6" in the UA
+}
 function fitScreen() {
   const root = document.documentElement;
   if (iosApp) {
-    const portrait = matchMedia("(orientation: portrait)").matches;
-    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    root.style.setProperty("--app-h", Math.max(full, innerHeight) + "px");
     root.classList.add("ios-app");
+    const v = iosVersion();
+    root.classList.toggle("ios-blur", !v || v >= 27);
   }
   const probe = h("div", { style: { position: "fixed", visibility: "hidden", height: "env(safe-area-inset-bottom, 0px)" } });
   document.body.append(probe);

@@ -371,28 +371,43 @@ for (const vp of VIEWPORTS) {
   await s.close();
 }
 // ---------- an iPhone Air home-screen app ----------
-// WebKit lays a home-screen app out one status bar short of the screen (844 of 912 points on an Air), which left an
-// empty band under the nav. Emulated here: the short layout, the real screen size, the safe areas and standalone mode.
+// iOS starts a home-screen app one status bar short of the screen (844 of 912 points on an Air) and grows it to the
+// whole screen only when the page's root is 100vh tall. Chromium can't grow the window by itself, so both states
+// are checked: the short start (nothing may hang below it, the root asks for the full height) and the full screen
+// iOS then gives (wallpaper and nav to the bottom edge, iOS's status bar over the wallpaper, iOS 27's blur cleared).
 if (!ONLY || ONLY.has("iphone")) {
-  console.log("\niPhone Air home-screen app (420x912, laid out 844 tall)");
-  const s = await session([420, 844]);
+  console.log("\niPhone Air home-screen app (iOS 27, 420x912)");
+  const s = await session([420, 912]);
   const { S, js, until } = s;
-  const metrics = (w, h) => S("Emulation.setDeviceMetricsOverride", { width: 420, height: 844, deviceScaleFactor: 3, mobile: true, screenWidth: w, screenHeight: h });
-  await metrics(420, 912);
+  const metrics = (h, sw = 420, sh = 912) => S("Emulation.setDeviceMetricsOverride", { width: 420, height: h, deviceScaleFactor: 3, mobile: true, screenWidth: sw, screenHeight: sh });
+  await S("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1" });
+  await metrics(844);
   let insets = true;
-  try { await S("Emulation.setSafeAreaInsetsOverride", { insets: { top: 68, bottom: 34 } }); } catch { insets = false; warn("this Chromium can't emulate safe areas; the home-bar checks are skipped"); }
+  try { await S("Emulation.setSafeAreaInsetsOverride", { insets: { top: 68, bottom: 34 } }); } catch { insets = false; warn("this Chromium can't emulate safe areas; the safe-area checks are skipped"); }
   await S("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })" });
   await S("Page.navigate", { url: BASE });
   ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "boots as a home-screen app");
-  await sleep(400);
-  ok(await js("const r = document.getElementById('phone').getBoundingClientRect(); return r.top === 0 && r.height === 912"), "the phone fills the whole 912-point screen, not the 844 it is laid out in");
+  await sleep(300);
+  ok(await js(`const rules = [...document.styleSheets].flatMap((sh) => [...sh.cssRules]);
+    const root = rules.some((r) => r.selectorText && r.selectorText.includes("html.ios-app") && r.style.height === "100vh");
+    const media = rules.some((r) => r.media && /display-mode: standalone/.test(r.media.mediaText) && [...r.cssRules].some((x) => x.style.height === "100vh"));
+    return root && media && document.documentElement.classList.contains("ios-app")`), "the root asks for the full screen height (100vh), which makes iOS grow the app");
+  ok(await js("const r = document.getElementById('phone').getBoundingClientRect(), n = document.getElementById('nav').getBoundingClientRect(), d = document.getElementById('dock').getBoundingClientRect(); return r.height === innerHeight && n.bottom === innerHeight && d.bottom <= n.top + 1"),
+    "while iOS keeps it short, nothing hangs below the window (the dock and nav stay whole)");
+  await metrics(912); // what iOS gives a moment later (with a resize event)
+  await sleep(500);
+  ok(await js("const r = document.getElementById('phone').getBoundingClientRect(); return r.top === 0 && r.height === 912"), "then the phone fills the whole 912-point screen");
   ok(await js("return document.getElementById('nav').getBoundingClientRect().bottom === 912 && document.getElementById('wall').getBoundingClientRect().bottom === 912"),
     "the wallpaper and the nav reach the bottom edge (no empty band)");
   if (insets) {
     ok(await js("return document.getElementById('phone').classList.contains('sys-home') && !document.querySelector('#nav-home .pill').offsetWidth && document.querySelector('#nav-home .ic').getBoundingClientRect().width > 0"),
       "with the phone's own home bar below, the nav shows a home button instead of a second pill");
-    ok(await js("return Math.round(document.getElementById('bar').getBoundingClientRect().height) === 68 + 28"), "the status bar clears the 68-point top safe area");
+    ok(await js("return document.documentElement.classList.contains('ios-blur') && Math.round(document.getElementById('bar').getBoundingClientRect().height) === 68 + 20 + 28"),
+      "the Omarchy bar sits below iOS's status bar and clear of iOS 27's blur");
   }
+  ok(await js(`const vis = (q) => { const e = document.querySelector(q); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0; };
+    return !vis("#bar .bt") && !vis("#bar .net") && !vis("#bar .bat") && vis("#bar .bd") && vis("#bar-menu svg")`), "no second clock, Wi-Fi or battery under iOS's own: the menu and the date stay");
+  ok(await js("return getComputedStyle(document.getElementById('bar')).backgroundImage.includes('gradient')"), "the wallpaper shows behind the status bar (no dark band)");
   ok(await js("return document.querySelector('.ff-host span:last-child')?.textContent === 'iPhone Air'"), "fastfetch says iPhone Air");
   ok(await js("return omaphone.shell.device() === 'iPhone Air' && omaphone.shell.deviceInfo().exact"), "the model is exact, nothing to pick");
   ok(await js("return document.querySelectorAll('#dock [data-folder=\"google\"] img.mini-ic[data-icon^=\"g-\"]').length === 4"), "the Google folder in the dock shows drawn icons");
@@ -406,12 +421,17 @@ if (!ONLY || ONLY.has("iphone")) {
   await js("omaphone.shell.setConfig({ webIcons: 'themed' })");
   await sleep(200);
   ok(await js("return !!document.querySelector('[data-app=\"web:youtube\"] img[data-icon=\"g-youtube\"]')"), "YouTube on page 3 uses the drawn icon");
-  if (SHOTS) {
-    const { data } = await S("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 420, height: 912, scale: 1 } });
-    fs.writeFileSync(path.join(SHOTS, "iphone-air-home.png"), Buffer.from(data, "base64"));
-  }
+  await sleep(800);
+  await s.shot("home");
+  await js("omaphone.openApp('settings')");
+  await sleep(500);
+  ok(await js("return [...document.querySelectorAll('.kv-row')].some((r) => r.textContent.includes('iOS 27.1'))"), "Settings > About reads iOS 27.1, not the 18.6 Safari keeps in its user agent");
+  await s.shot("settings");
+  await js("omaphone.switchTo(-1)");
   // a size several models share: the size until the user picks theirs in Settings > About
-  await metrics(402, 874);
+  await metrics(874, 402, 874);
+  await S("Page.reload");
+  ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "reopens on a 6.3-inch iPhone");
   ok(await js("return omaphone.shell.device() === 'iPhone 6.3-inch'"), "a 6.3-inch iPhone shows its size until the user picks");
   await js("omaphone.openApp('settings')");
   await sleep(500);

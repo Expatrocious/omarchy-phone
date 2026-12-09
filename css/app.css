@@ -27,6 +27,13 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; overscroll-behavior: none; }
+/* Installed as an app: the root must be as tall as the screen, or iOS keeps a home-screen app one status bar short
+   (an empty band at the bottom) and draws nothing below that. 100% and 100dvh are the short height there; 100vh is
+   the screen. In a browser tab 100% stays (100vh can be taller than what the toolbars leave). */
+@media (display-mode: standalone), (display-mode: fullscreen) { html, body { height: 100vh; } }
+html.ios-app, .ios-app body { height: 100vh; }
+/* iOS 27 blurs the content right under its status bar: keep 20 px clear of it (main.js adds .ios-blur) */
+html.ios-app.ios-blur { --safe-t: calc(env(safe-area-inset-top, 0px) + 20px); }
 body { font: var(--fs)/1.4 var(--mono); -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 input, textarea, .term-out, .nt-b { user-select: text; -webkit-user-select: text; }
@@ -109,7 +116,6 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 
 /* ---------- the phone ---------- */
 #phone { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
-.ios-app #phone { bottom: auto; height: var(--app-h, 100%); }
 #phone.kb { bottom: auto; height: var(--vvh, 100%); }
 #wall { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); }
 #wall-img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -136,6 +142,15 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .nb { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent);
   font-size: 10px; font-weight: 700; line-height: 1; }
 @media (max-width: 359px) { #bar-clock .bd { display: none; } }
+/* An iPhone home-screen app shows iOS's own status bar (time, signal, Wi-Fi, battery) on top of the wallpaper, like
+   any phone: the Omarchy bar below it drops what iOS already shows and keeps the menu, the date and the
+   notifications, on the wallpaper instead of a dark band. */
+.ios-app #bar { background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-darker) 50%, transparent), color-mix(in srgb, var(--bg-darker) 18%, transparent) 70%, transparent);
+  text-shadow: var(--shadow-t); }
+.ios-app #phone.in-app #bar { background: var(--bg); text-shadow: none; }
+.ios-app #bar .bt, .ios-app #bar .net, .ios-app #bar .bat { display: none; }
+.ios-app #bar-clock .bd { color: var(--fg-bright); font-weight: 700; }
+.ios-app #bar-menu .oma svg { filter: drop-shadow(0 1px 2px #0009); }
 
 /* ---------- home: pages of icons and widgets, the search pill, page dots and the dock ---------- */
 #main { position: relative; z-index: 1; flex: 1; min-height: 0; }

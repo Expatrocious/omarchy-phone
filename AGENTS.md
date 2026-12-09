@@ -49,7 +49,7 @@ Add a function to `BUILTIN` in `js/widgets.js` that fills the element and return
 
 ## Screens and devices
 
-- An iPhone home-screen app (`navigator.standalone`) is laid out one status bar short of the screen by WebKit; `fitScreen()` in `main.js` sizes `#phone` to the whole screen there (`.ios-app`, `--app-h`). Phones with their own home bar (`sys-home`, a bottom safe area) get a home button in the nav instead of a second pill. The e2e "iphone" step emulates all of this (short layout, 420x912 screen, 68/34 safe areas, standalone).
+- An iPhone home-screen app (`navigator.standalone`) starts one status bar short of the screen and grows to the full screen only when the root is `100vh` tall (`app.css`: the `display-mode: standalone` media query and `html.ios-app`). `100%`/`100dvh` keep it short, and nothing paints below the short height, so never force `#phone` taller than the window. iOS 27 blurs content under its status bar: `.ios-blur` adds 20 px to `--safe-t` (like Samsung's TryGalaxy). In that mode the Omarchy bar sits on the wallpaper and hides what iOS already shows (time, Wi-Fi, battery). Phones with their own home bar (`sys-home`) get a home button instead of a second pill. The e2e "iphone" step checks the short start and the grown screen (iOS 27 UA, 420x912, 68/34 safe areas, standalone).
 - The model name comes from `js/device.js`: iPhones by screen size (`IPHONE_SCREENS`; add new models there, newest first), Android by `navigator.userAgentData` or the UA. A size several iPhones share shows the size until the user picks a model in Settings > About (`store` key `deviceModel`, on the device only).
 - `tools/icon-sheet.html` (serve the repo root) shows every icon in both styles and any themes, for drawing new ones.
 
