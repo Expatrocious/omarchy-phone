@@ -14,6 +14,7 @@ import { PAPERCRAFT } from "../js/omarchy-assets.js";
 import { APP_META, WIDGET_META, drawnWebIcon, WEB_ICON_STYLES } from "../js/catalog.js";
 import { detectDevice, androidModelFromUA, IPHONE_SCREENS, ALL_IPHONES } from "../js/device.js";
 import * as G from "../js/games-core.js";
+import * as M from "../js/monitor.js";
 
 const base = () => JSON.parse(JSON.stringify(DEFAULT_CONFIG));
 const ctx = (over = {}) => ({ config: base(), apps: APP_META, themes: allThemes(base()), running: [], cols: 40, ...over });
@@ -370,4 +371,59 @@ test("the phone's model: exact when its screen is its own, a pick when a size is
   assert.equal(androidModelFromUA("Mozilla/5.0 (Linux; Android 15; Pixel 8a) AppleWebKit/537.36"), "Pixel 8a");
   assert.equal(androidModelFromUA("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0"), "");
   assert.equal(androidModelFromUA(chrome), "");
+});
+
+test("activity: honest measures, formats and the process list", () => {
+  // busy: the larger of timer lag and missed frames; nothing measured is 0
+  assert.equal(M.busyShare(), 0);
+  assert.equal(M.busyShare({ lagMs: 100, windowMs: 1000 }), 0.1);
+  assert.equal(M.busyShare({ lagMs: 0, windowMs: 1000, frames: 30, expected: 60 }), 0.5);
+  assert.equal(M.busyShare({ lagMs: 5000, windowMs: 1000 }), 1);
+  assert.equal(M.busyShare({ frames: 70, expected: 60 }), 0);
+  assert.equal(M.refreshRate(119), 120);
+  assert.equal(M.refreshRate(58), 60);
+  assert.equal(M.refreshRate(0), 60);
+  // graph tops are round and never below the floor
+  assert.equal(M.niceMax(0, 50), 50);
+  assert.equal(M.niceMax(42, 50), 50);
+  assert.equal(M.niceMax(48, 50), 100);
+  assert.equal(M.niceMax(130, 50), 200);
+  assert.equal(M.meterCells(0, 10), 0);
+  assert.equal(M.meterCells(0.001, 10), 1);
+  assert.equal(M.meterCells(1, 10), 10);
+  assert.equal(M.fmtBytes(0), "0B");
+  assert.equal(M.fmtBytes(1536), "1.5K");
+  assert.equal(M.fmtBytes(250 * 1024 * 1024), "250M");
+  assert.equal(M.fmtCount(1234), "1.2k");
+  assert.equal(M.fmtAge(45000), "45s");
+  assert.equal(M.fmtAge(12 * 60000), "12m");
+  assert.equal(M.fmtAge(3 * 3600000 + 4 * 60000), "3h4m");
+  assert.equal(M.fmtAge(2 * 86400000), "2d");
+  const h = M.history(3);
+  for (const v of [1, 5, null, 2]) h.push(v);
+  assert.deepEqual(h.values(), [5, null, 2]);
+  assert.equal(h.max(), 5);
+  const fake = { length: 2, key: (i) => ["a", "bb"][i], getItem: (k) => ({ a: "xyz", bb: "" })[k] };
+  assert.equal(M.localBytes(fake), (1 + 3 + 2) * 2);
+  // the shell is pid 1 and always first; windows sort by the chosen column
+  const now = 1_000_000;
+  const wins = [{ wid: "w2", pid: 1002, name: "Terminal", ws: 1, opened: now - 60000, nodes: 50 },
+    { wid: "w5", pid: 1005, name: "Activity", ws: 2, opened: now - 1000, nodes: 300 }];
+  const rows = M.procRows(wins, { now, started: now - 7200000, shellNodes: 900, sort: "nodes" });
+  assert.deepEqual(rows.map((r) => r.name), ["omash", "Activity", "Terminal"]);
+  assert.equal(rows[0].pid, 1);
+  assert.equal(rows[0].wid, null);
+  assert.equal(rows[2].age, 60000);
+  assert.deepEqual(M.procRows(wins, { now, sort: "age" }).map((r) => r.pid), [1, 1002, 1005]);
+});
+
+test("terminal: top lists real windows, btop and htop open Activity", () => {
+  const now = new Date(1_000_000);
+  const out = run("top", ctx({ now, uptime: "2h 5m", running: [{ id: "notes", name: "Notes", pid: 1003, ws: 2, opened: 1_000_000 - 125000 }] }));
+  const text = out.lines.map((l) => l.text ?? l.t ?? JSON.stringify(l)).join("\n");
+  assert.match(text, /PID\s+WS\s+AGE\s+COMMAND/);
+  assert.match(text, /1003\s+2\s+2m\s+Notes/);
+  assert.match(text, /omash/);
+  assert.doesNotMatch(text, /CPU%/);
+  for (const cmd of ["btop", "htop"]) assert.deepEqual(run(cmd, ctx()).action, { type: "open", id: "activity" });
 });

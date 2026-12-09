@@ -112,7 +112,7 @@ def trace_icon():
 
 
 # Omarchy's own app icons the phone uses, in both of Omarchy's recolorable sets (same names, same color roles)
-ARCADE = ["omarchy", "omarchy-terminal", "omacalc", "omawrite", "omarchy-browser", "omarchy-agent-logo", "omarchy-game-vibes", "omaview", "folio"]
+ARCADE = ["omarchy", "omarchy-terminal", "omacalc", "omawrite", "omarchy-browser", "omarchy-agent-logo", "omarchy-game-vibes", "omaview", "folio", "btop"]
 PAPERCRAFT = ARCADE
 
 

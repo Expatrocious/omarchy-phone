@@ -154,6 +154,10 @@ const shell = {
   },
   device: deviceName, deviceInfo, setDevice, uptime, battery: batteryStr, batteryInfo,
   running: () => running(),
+  processes: () => running(),
+  kill: (wid) => { if (state.spaces.some((s) => s.wins.some((w) => w.id === wid))) closeWin(wid); },
+  goTo: (wid) => goTo(wid),
+  uptimeMs: () => Date.now() - state.started,
   termContext: (cols, history) => ({ config, apps: APP_META, themes: allThemes(config), themeName: getTheme(config).name, device: deviceName(),
     screen: { w: screen.width, h: screen.height }, uptime: uptime(), now: new Date(), cols, battery: batteryStr(), weather: weatherLines(),
     notes: store.getText("notes"), history, running: running() }),
@@ -166,7 +170,17 @@ function weatherLines() {
   return [config.weather.city, `${glyph}  ${Math.round(w.current.temperature_2m)}° ${desc}, feels ${Math.round(w.current.apparent_temperature)}°`,
     ...d.time.slice(0, 4).map((t, i) => `${i ? new Date(t + "T12:00").toLocaleDateString([], { weekday: "short" }).padEnd(5) : "today"} ${wx(d.weather_code[i])[1]}  ${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°`)];
 }
-const running = () => state.spaces.flatMap((s) => s.wins.map((w) => ({ id: w.app, name: APP_META.find((a) => a.id === w.app)?.name || w.app })));
+// Open windows as processes (Activity's list, the terminal's top). pid follows the window's number.
+const running = () => state.spaces.flatMap((s, i) => s.wins.map((w) => ({ id: w.app, name: APP_META.find((a) => a.id === w.app)?.name || w.app,
+  wid: w.id, pid: 1000 + Number(w.id.slice(1)), ws: i + 1, opened: w.opened, focused: i === state.cur && s.focus === w.id,
+  nodes: w.el.getElementsByTagName("*").length })));
+function goTo(wid) {
+  const i = state.spaces.findIndex((s) => s.wins.some((w) => w.id === wid));
+  if (i < 0) return;
+  closeOverlays();
+  switchTo(i);
+  focusWin(wid);
+}
 
 // ---------------- config & look ----------------
 function setConfig(patch, opts = {}) {
@@ -530,7 +544,7 @@ function openApp(id, opts = {}) {
     body);
   el.addEventListener("pointerdown", () => focusWin(wid), true);
   desk.append(el);
-  const w = { id: wid, app: id, el, cleanup: null };
+  const w = { id: wid, app: id, el, cleanup: null, opened: Date.now() };
   space.wins.push(w);
   space.focus = wid;
   const api = Object.assign(Object.create(shell), { close: () => closeWin(wid), visible: () => winVisible(w) });

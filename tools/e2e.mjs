@@ -201,6 +201,36 @@ const STEPS = [
     ok(await js("return omaphone.state.cur === 0 && omaphone.state.spaces[0].wins[0].app === 'terminal' && document.getElementById('phone').classList.contains('in-app')"), "the terminal is in workspace 1, on screen");
     await shot("terminal");
   }],
+  ["activity", async ({ js, shot, until }) => {
+    await js("omaphone.openApp('notes'); omaphone.openApp('activity')");
+    const A = `document.querySelector('.win[data-app="activity"]:not(.away)')`;
+    ok(await until(`${A} && ${A}.querySelectorAll('.act-pr').length >= 3`, 4000), "Activity lists the shell and the open apps");
+    ok(await until(`/busy \\d+%/.test(${A}.querySelector('.act-stats').textContent)`, 5000), "Activity measures how busy the app is");
+    ok(await until(`/ping \\d+ms/.test(${A}.querySelectorAll('.act-stats')[1].textContent)`, 8000), "Activity pings the server");
+    ok(await js(`const c = ${A}.querySelector('.act-graph'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 40`), "the cpu graph draws dots");
+    ok(await js(`return [...${A}.querySelectorAll('.act-meter')].some((c) => c.width > 0)`), "memory meters are drawn");
+    await js(`[...${A}.querySelectorAll('.act-pr')].find((b) => b.textContent.includes('Notes')).click()`);
+    await sleep(60);
+    await sleep(2500);
+    await shot("activity");
+    await js("omaphone.setTheme('catppuccin-latte')");
+    await sleep(400);
+    await shot("activity-light");
+    await js("omaphone.setTheme('tokyo-night')");
+    await js("omaphone.openApp('clock', { split: true })");
+    await sleep(1200);
+    ok(await js(`return ${A}.querySelector('.act').scrollWidth <= ${A}.querySelector('.act').clientWidth + 1`), "Activity fits beside another app");
+    await shot("activity-split");
+    await js("omaphone.state.spaces.flatMap((s) => s.wins).filter((w) => w.app === 'clock').forEach((w) => omaphone.shell.kill(w.id))");
+    await sleep(200);
+    await js(`${A}.querySelector('.act-kill').click()`);
+    ok(await until("!omaphone.state.spaces.some((s) => s.wins.some((w) => w.app === 'notes'))", 2000), "kill closes the picked app");
+    await js("omaphone.openApp('terminal')");
+    await sleep(200);
+    await js("const i = document.querySelector('.term-input'); i.value = 'btop'; i.form.requestSubmit()");
+    ok(await until(`document.querySelector('.win[data-app="activity"]:not(.away)')`, 2000), "btop in the terminal opens Activity");
+    await js("omaphone.state.spaces.flatMap((s) => s.wins).filter((w) => w.app === 'activity').forEach((w) => omaphone.shell.kill(w.id))");
+  }],
   ["apps", async ({ js, shot }) => {
     for (const id of ["notes", "calculator", "clock", "weather", "messages", "themes", "settings", "webapps", "ai", "about"]) {
       await js(`omaphone.openApp('${id}')`);

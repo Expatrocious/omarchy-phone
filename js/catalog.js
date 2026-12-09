@@ -7,6 +7,7 @@ export const APP_META = [
   { id: "camera", name: "Camera", icon: "camera" },
   { id: "photos", name: "Photos", icon: "omaview" },
   { id: "terminal", name: "Terminal", icon: "omarchy-terminal" },
+  { id: "activity", name: "Activity", short: "btop", icon: "btop" },
   { id: "notes", name: "Notes", icon: "omawrite" },
   { id: "calculator", name: "Calculator", short: "Calc", icon: "omacalc" },
   { id: "clock", name: "Clock", icon: "clock" },

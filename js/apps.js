@@ -10,8 +10,9 @@ import { APP_META, ASSISTANTS } from "./catalog.js";
 import { store, files, photos, shrinkPhoto } from "./store.js";
 import { wx } from "./widgets.js";
 import { snake, mines, bricks } from "./games.js";
+import { activity } from "./activity.js";
 
-export const APP_VERSION = "3.1";
+export const APP_VERSION = "3.2";
 const field = (attrs) => h("input", { class: "field", autocomplete: "off", ...attrs });
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const toggle = (label, on, onchange) => h("label", { class: "switch-row" }, h("span", { text: label }),
@@ -770,4 +771,4 @@ function about(body, shell) {
 }
 
 export const MOUNTS = { terminal, notes, calculator, clock, weather, phone, messages, contacts: (b, s, o) => phone(b, s, { ...o, tab: "contacts" }),
-  camera, photos: photosApp, snake, mines, bricks, themes, settings, webapps, ai, about };
+  camera, photos: photosApp, snake, mines, bricks, themes, settings, webapps, ai, about, activity };

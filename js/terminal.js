@@ -1,6 +1,7 @@
 // Terminal commands. Pure: takes a line and a context, returns output lines and an optional action
 // for the shell to perform (open an app, switch theme, ...). Output is plain text, never HTML.
 // A line is {text, cls} or {segs: [{text, cls}]} for several colors on one line.
+import { fmtAge } from "./monitor.js";
 import { MINI_TXT } from "./omarchy-assets.js";
 import { ASSISTANTS } from "./catalog.js";
 
@@ -14,6 +15,7 @@ export const HELP = [
   ["web <site> / ask <question>", "open a site / ask your AI"],
   ["weather / cal / date", "forecast, this month, the time"],
   ["top", "what's running"],
+  ["btop", "the activity monitor (also htop)"],
   ["fortune / omasay <text>", "words of wisdom"],
   ["screensaver / lock / menu", "omarchy-launch-screensaver, omarchy-lock-screen, omarchy-menu"],
   ["cat notes / history / clear", "the usual"],
@@ -22,7 +24,7 @@ export const HELP = [
 ];
 
 const COMMANDS = ["help", "man", "fastfetch", "neofetch", "apps", "ls", "open", "themes", "theme", "omarchy-theme-set", "omarchy-theme-next",
-  "omarchy-theme-list", "bg", "omarchy-theme-bg-next", "set", "web", "ask", "weather", "cal", "date", "top", "btop", "fortune", "omasay",
+  "omarchy-theme-list", "bg", "omarchy-theme-bg-next", "set", "web", "ask", "weather", "cal", "date", "top", "btop", "htop", "fortune", "omasay",
   "screensaver", "omarchy-launch-screensaver", "lock", "omarchy-lock-screen", "menu", "omarchy-menu", "cat", "history", "clear", "config",
   "ai", "reset", "reboot", "exit", "whoami", "hostname", "uname", "uptime", "echo", "sudo", "omarchy-version", "omarchy-update", "pwd"];
 
@@ -216,14 +218,17 @@ export function run(line, ctx) {
       return { lines: [L((ctx.now || new Date()).toString())] };
     case "uptime":
       return { lines: [L(`up ${ctx.uptime || "just now"}, 1 user`)] };
-    case "top":
-    case "btop": {
-      const procs = [["omash", "terminal"], ...ctx.running.map((r) => [r.id, r.name])];
-      return { lines: [L("  PID  CPU%  MEM   COMMAND", "accent"), ...procs.map(([id, name], i) => {
-        const seed = [...id].reduce((s, ch) => s + ch.charCodeAt(0), 0);
-        return L(`${String(100 + i * 7).padStart(5)}  ${(seed % 9 / 3).toFixed(1).padStart(4)}  ${String(8 + (seed % 40)).padStart(3)}M  ${name}`);
-      }), L(`${procs.length} processes · ${ctx.running.length} windows open`, "muted")] };
+    case "top": {
+      // Real numbers only: the shell and each open window, with its workspace and how long it's been open.
+      const now = ctx.now ? +ctx.now : Date.now();
+      const row = (pid, ws, age, name) => L(`${String(pid).padStart(5)}  ${String(ws).padStart(2)}  ${age.padEnd(6)}  ${name}`);
+      return { lines: [L("  PID  WS  AGE     COMMAND", "accent"), row(1, "-", ctx.uptime || "-", "omash"),
+        ...ctx.running.map((r, i) => row(r.pid ?? 1001 + i, r.ws ?? "-", r.opened ? fmtAge(now - r.opened) : "-", r.name)),
+        L(`${ctx.running.length + 1} processes · ${ctx.running.length} windows open · btop for the live monitor`, "muted")] };
     }
+    case "btop":
+    case "htop":
+      return { lines: [L("Opening Activity…", "muted")], action: { type: "open", id: "activity" } };
     case "fortune":
       return { lines: [L(FORTUNES[Math.floor((ctx.rand ?? Math.random()) * FORTUNES.length)], "yellow")] };
     case "omasay": {

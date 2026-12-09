@@ -25,7 +25,7 @@ const DEFAULT_WEB_APPS = [
 export const DEFAULT_PAGES = [
   ["w:fetch", "w:weather", "a:phone", "a:camera", "a:photos", "a:clock", "a:terminal", "a:notes", "a:calculator", "a:themes"],
   ["w:clock", "w:pet", "w:calendar", "w:toggles"],
-  ["w:games", "a:contacts", "a:weather", "a:webapps", "a:ai", "w:life", "w:note", "a:about", "a:web:claude", "a:web:youtube", "a:web:maps"],
+  ["w:games", "a:contacts", "a:weather", "a:webapps", "a:ai", "w:life", "w:note", "a:about", "a:web:claude", "a:web:youtube", "a:web:maps", "a:activity"],
 ];
 export const DEFAULT_DOCK = ["messages", "f:games", "f:google", "settings"];
 export const DEFAULT_FOLDERS = [

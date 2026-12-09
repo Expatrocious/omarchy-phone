@@ -45,7 +45,9 @@ Add a function to `BUILTIN` in `js/widgets.js` that fills the element and return
 `config`, `quick`, `theme`, `setConfig(patch, {quiet})`, `replaceConfig(config)`, `setTheme(id)`, `setWallpaper(value)`, `setQuick(patch)`, `onTheme(fn)`, `onQuick(fn)`,
 `openApp(id, opts)`, `openWeb(url)`, `toast(text)`, `notify(title, body, {app, sound})`, `sfx(kind)`, `vibrate(ms)`, `weather.{cached,get,listen,setPlace}`, `timer.{start,stop,left}`,
 `lock()`, `reboot()`, `reset()`, `close()`, `visible()`, `homeVisible()`, `menu()`, `screensaver()`, `editHome()`, `widgetSheet()`, `placeOnHome(item)`,
-`hasPin()`, `clearPin()`, `pinSetup(done)`, `dial(number)`, `text(number, body)`, `device()`, `uptime()`, `battery()`, `batteryInfo()`, `running()`, `termContext(cols, history)`.
+`hasPin()`, `clearPin()`, `pinSetup(done)`, `dial(number)`, `text(number, body)`, `device()`, `uptime()`, `uptimeMs()`, `battery()`, `batteryInfo()`, `running()` / `processes()` (open windows: app id, name, `wid`, `pid`, workspace, opened, DOM nodes), `kill(wid)`, `goTo(wid)`, `termContext(cols, history)`.
+
+Activity (`js/activity.js`, numbers in `js/monitor.js`) shows only what the browser really measures; never add made-up system numbers (the old terminal `top` printed fake CPU and memory).
 
 ## Screens and devices
 
