@@ -19,10 +19,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- static server ----------
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
   ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
-const served = [];
+const served = [], overrides = new Map(); // overrides: path -> body, to stage a new release
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
+  if (overrides.has(p)) { served.push([p, 200]); res.writeHead(200, { "content-type": MIME[path.extname(p)], "cache-control": "no-store" }); return res.end(overrides.get(p)); }
   const file = path.join(ROOT, path.normalize(p));
   if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
@@ -279,6 +280,37 @@ for (const vp of VIEWPORTS) {
   ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
   await s.close();
 }
+// ---------- offline cache and updates (the service worker runs on localhost only with ?sw) ----------
+if (!ONLY || ONLY.has("offline")) {
+  console.log("\noffline and updates");
+  const s = await session([390, 844]);
+  const { S, js } = s;
+  const waitFor = async (expr, ms = 20000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { if (await js(expr)) return true; } catch { /* page is reloading */ } }
+    return false;
+  };
+  const booted = "document.readyState === 'complete' && document.querySelectorAll('#ws .ws').length >= 5";
+  await S("Page.navigate", { url: BASE + "?sw" });
+  ok(await waitFor("return !!navigator.serviceWorker.controller"), "the offline cache installs on the first visit");
+  await S("Page.reload");
+  ok(await waitFor(`return ${booted} && !!navigator.serviceWorker.controller`), "the second visit runs from the cache");
+  const before = await js("return (await caches.keys()).join(',')");
+  overrides.set("/sw.js", fs.readFileSync(path.join(ROOT, "sw.js"), "utf8").replace(/const VERSION = "[^"]+"/, 'const VERSION = "omaphone-e2e-next"'));
+  await js("window.__old = 1; await (await navigator.serviceWorker.getRegistration()).update()");
+  ok(await waitFor(`return !window.__old && ${booted}`), "a new release reloads the app by itself right after opening");
+  ok(await waitFor("return (await caches.keys()).join(',') === 'omaphone-e2e-next'"), `the new release's cache replaces ${before}`);
+  await S("Network.enable");
+  await S("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await js("window.__old = 1");
+  await S("Page.reload");
+  ok(await waitFor(`return !window.__old && ${booted} && !document.getElementById('boot')`), "works offline");
+  await js("omaphone.openApp('snake')");
+  ok(await waitFor("return !!document.querySelector('.win canvas')"), "a game opens offline");
+  overrides.clear();
+  ok(!s.errors.length, "no page errors offline" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
+  await s.close();
+}
+
 const missing = served.filter(([, c]) => c === 404).map(([p]) => p);
 ok(!missing.length, "no missing files" + (missing.length ? ": " + [...new Set(missing)].join(", ") : ""));
 

@@ -1048,13 +1048,37 @@ function tick() {
   if (now.getSeconds() === 0) weather.get();
 }
 
+// ---------------- updates ----------------
+// sw.js installs a new version in the background and takes over. An installed home-screen app is usually resumed,
+// not reopened, so look for updates on every return too. Within a few seconds of opening or returning, reload straight
+// into the new version; later than that, wait until the app is left, so nothing in use is interrupted.
+// Only over https (or with ?sw, for the end-to-end check on localhost).
+function watchUpdates() {
+  if (!("serviceWorker" in navigator) || !(location.protocol === "https:" || new URLSearchParams(location.search).has("sw"))) return;
+  const sw = navigator.serviceWorker, updating = !!sw.controller;
+  let fresh = Date.now(), checked = Date.now(), ready = false, reloading = false;
+  const reload = () => { if (!reloading) { reloading = true; location.reload(); } };
+  sw.addEventListener("controllerchange", () => {
+    if (!updating) return; // the first install, nothing to swap
+    if (Date.now() - fresh < 15000) reload();
+    else if (!ready) { ready = true; toast("Update downloaded. It loads when you leave the app."); }
+  });
+  sw.register("sw.js").then((reg) => {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { if (ready) reload(); return; }
+      fresh = Date.now();
+      if (fresh - checked > 60000) { checked = fresh; reg.update().catch(() => {}); }
+    });
+  }).catch(() => {});
+}
+
 // ---------------- start ----------------
 wire();
 applyAll();
 boot();
 setInterval(tick, 1000);
 weather.get();
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+watchUpdates();
 // handy for debugging and the end-to-end check (tools/e2e.mjs)
 window.omaphone = { state, shell, openApp, switchTo, openDrawer, openMenu, openShade, openSwitcher, showLock, tryUnlock, screensaver, stopSaver,
   editHome, widgetSheet, placeOnHome, notify, closeOverlays, setTheme, get config() { return config; } };

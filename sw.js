@@ -1,6 +1,6 @@
 // Offline support: cache the app shell up front and wallpapers as they are first shown.
 // Bump VERSION on every release (and list new files below) so installed phones pick up the update.
-const VERSION = "omaphone-v2.0.1";
+const VERSION = "omaphone-v2.0.2";
 const JS = ["main", "apps", "calc", "catalog", "config", "dom", "games", "games-core", "icon-palette", "icons", "layout", "omarchy-assets",
   "omarchy-themes", "pixel-icons", "store", "terminal", "themes", "widgets"].map((f) => `js/${f}.js`);
 const FILES = ["./", "index.html", "css/app.css", ...JS, "manifest.webmanifest", "fonts/jbm-regular.woff2", "fonts/jbm-bold.woff2",

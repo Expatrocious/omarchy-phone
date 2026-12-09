@@ -7,7 +7,7 @@ This repo is a no-build, dependency-free web app (ES modules). Keep it that way:
 ```bash
 python3 -m http.server 8000     # open http://localhost:8000 at a phone-sized viewport (390x844)
 node --test tests/              # must pass before every commit
-node tools/e2e.mjs              # headless Chromium at 375x667, 390x844, 430x932; must pass too
+node tools/e2e.mjs              # headless Chromium at 375x667, 390x844, 430x932, then offline and a staged update; must pass too
 node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # screenshots for a look
 ```
 
@@ -24,7 +24,7 @@ node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # sc
 - Look: square corners by default (`--radius`), `--border` wide lines, titled boxes (`box(title, cls, ...kids)`), JetBrains Mono, lowercase labels. Reuse `.btn`, `.chip`, `.icon-btn`, `.field`, `.row`, `.box`.
 - Omarchy's assets are MIT (see NOTICE.md): keep the credits and the "unofficial, not affiliated" line. Don't use Omarchy's brand or character artwork beyond what's listed there, and never theme-recolor a third-party web app's icon.
 - Games are genres (snake, minefield, brick wall), never copies of a named game's look, levels or characters.
-- Bump `VERSION` in `sw.js` and list new files in it when you ship.
+- Bump `VERSION` in `sw.js` and list new files in it when you ship. Installed phones reload into the new version within seconds of opening the app (`watchUpdates` in `main.js`); the service worker only runs over https, or on localhost with `?sw`.
 
 ## Add an app
 

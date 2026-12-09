@@ -11,7 +11,7 @@ A phone home screen in the style of [Omarchy](https://omarchy.org/), running in 
 - **iPhone:** open the link in Safari, tap **Share**, then **Add to Home Screen**. It opens full screen like an app.
 - **Android:** open it in Chrome, tap **⋮**, then **Install app**.
 
-After the first visit it works offline (except weather and web apps).
+After the first visit it works offline (except weather and web apps). New versions load by themselves when you open the app or come back to it.
 
 ## What's inside
 
@@ -59,10 +59,10 @@ git clone https://github.com/Expatrocious/omarchy-phone
 cd omarchy-phone
 python3 -m http.server 8000   # then open http://localhost:8000
 node --test tests/            # logic tests (Node 22+)
-node tools/e2e.mjs            # drives headless Chromium through every screen at phone sizes
+node tools/e2e.mjs            # drives headless Chromium through every screen at phone sizes, offline and through an update
 ```
 
-To host your own for free: fork the repo, then **Settings → Pages → Deploy from a branch → main / (root)**. When you change files, bump `VERSION` in `sw.js` so installed phones pick up the update.
+The offline cache only runs over https, so it stays out of the way while you edit locally (add `?sw` to the local address to try it, then clear the site's data). To host your own for free: fork the repo, then **Settings → Pages → Deploy from a branch → main / (root)**. When you change files, bump `VERSION` in `sw.js` so installed phones pick up the update.
 
 ```
 index.html               page shell
