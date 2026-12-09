@@ -860,8 +860,12 @@ function renderLockNotifs() {
   const apps = [...new Set(more.map((n) => APP_META.find((a) => a.id === n.app)?.name || "Omarchy"))].slice(0, 2);
   box.replaceChildren(...shown.map((n) => notifCard(n)), more.length ? h("div", { class: "lock-more small", text: `${more.length} more from ${apps.join(" and ")}` }) : "");
 }
+// Only the PIN pad on screen listens for keys; an old one is dropped when the lock screen is redrawn
+let pinKey = null;
+const dropPinKey = () => { if (pinKey) removeEventListener("keydown", pinKey); pinKey = null; };
 function showLock() {
   closeOverlays();
+  dropPinKey();
   state.locked = true;
   const L = $("#lock");
   L.hidden = false;
@@ -883,7 +887,7 @@ function tryUnlock() {
   L.classList.add("pinning");
   const pad = pinPad("Enter PIN", async (v, p) => {
     if (Date.now() < pinWait) return p.reset(`Wait ${Math.ceil((pinWait - Date.now()) / 1000)}s`);
-    if ((await hashPin(v, pin.salt)) === pin.hash) { pinFails = 0; removeEventListener("keydown", onKey); unlock(); }
+    if ((await hashPin(v, pin.salt)) === pin.hash) { pinFails = 0; dropPinKey(); unlock(); }
     else {
       pinFails++;
       if (pinFails >= 5) { pinWait = Date.now() + 30000; pinFails = 0; }
@@ -891,9 +895,10 @@ function tryUnlock() {
       p.reset("Wrong PIN");
     }
   });
-  const onKey = (e) => state.locked && pad.keydown(e);
-  addEventListener("keydown", onKey);
-  $("#lock-pin").replaceChildren(pad, btn("cancel", () => { L.classList.remove("pinning"); $("#lock-pin").replaceChildren(); removeEventListener("keydown", onKey); }, "chip"));
+  dropPinKey();
+  pinKey = (e) => state.locked && pad.keydown(e);
+  addEventListener("keydown", pinKey);
+  $("#lock-pin").replaceChildren(pad, btn("cancel", () => { L.classList.remove("pinning"); $("#lock-pin").replaceChildren(); dropPinKey(); }, "chip"));
 }
 function unlock() {
   const L = $("#lock");

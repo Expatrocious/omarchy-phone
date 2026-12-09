@@ -246,6 +246,21 @@ const STEPS = [
     await js("omaphone.tryUnlock()");
     await sleep(500);
     ok(await js("return document.getElementById('lock').hidden"), "lock screen unlocks without a PIN");
+    // PIN: set 1234 through the real pad, then a wrong PIN must keep it locked and the right one must open it
+    const pin = (keys) => js(`for (const k of ${JSON.stringify([...keys, "⏎"])}) [...document.querySelectorAll(".pin-k")].find((b) => b.textContent === k && b.offsetParent).click()`);
+    await js("omaphone.shell.pinSetup()");
+    await sleep(300);
+    await pin("1234"); await sleep(150); await pin("1234"); await sleep(400);
+    const saved = await js("return JSON.parse(localStorage.getItem('omaphone.pin') || 'null')");
+    ok(saved && /^[0-9a-f]{64}$/.test(saved.hash) && !JSON.stringify(saved).includes("1234"), "PIN is stored only as a salted hash");
+    await js("omaphone.showLock()"); await sleep(400);
+    await js("omaphone.tryUnlock()"); await sleep(300);
+    await pin("0000"); await sleep(400);
+    ok(await js("return !document.getElementById('lock').hidden && document.querySelector('#lock-pin .pin-label').textContent === 'Wrong PIN'"), "a wrong PIN keeps the phone locked");
+    await shot("lock-pin");
+    await pin("1234"); await sleep(600);
+    ok(await js("return document.getElementById('lock').hidden && !omaphone.state.locked"), "the right PIN unlocks");
+    await js("omaphone.shell.clearPin()");
     await js("omaphone.screensaver()");
     await sleep(2500);
     await shot("screensaver");
