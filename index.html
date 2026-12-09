@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Omaphone">
+  <meta name="theme-color" content="#1a1b26">
+  <meta name="description" content="An unofficial, open-source phone web app with the look and feel of a tiling Linux desktop like Omarchy: tiling windows, workspaces, themes, a terminal, and AI customization.">
+  <title>Omarchy-style Phone (unofficial)</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="boot"></div>
+  <div id="phone">
+    <div id="wallpaper"></div>
+    <header id="bar">
+      <div class="left"><button id="menu-btn" type="button" aria-label="Menu"></button><nav id="ws" aria-label="Workspaces"></nav></div>
+      <button id="clock" type="button" aria-label="Clock"></button>
+      <div class="right"><span id="net"></span></div>
+    </header>
+    <main id="desk"><div id="home"></div></main>
+    <footer id="dock">
+      <button id="dock-menu" type="button" aria-label="Menu"></button>
+      <button id="search" type="button" aria-label="Search">Search apps…</button>
+      <button id="dock-close" type="button" aria-label="Home"></button>
+    </footer>
+    <div id="lock" aria-hidden="true"><div id="lock-time"></div><div id="lock-date" class="muted"></div><div class="lock-hint muted small">tap to unlock</div></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <noscript>This phone runs on JavaScript. Please turn it on.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
