@@ -7,7 +7,7 @@ This repo is a no-build, dependency-free web app (ES modules). Keep it that way:
 ```bash
 python3 -m http.server 8000     # open http://localhost:8000 at a phone-sized viewport (390x844)
 node --test tests/              # must pass before every commit
-node tools/e2e.mjs              # headless Chromium at 375x553, 375x667, 390x844, 430x932, an iPhone Air home-screen app, then offline and a staged update; must pass too
+node tools/e2e.mjs              # headless Chromium at 375x553, 375x667, 390x844, 430x932, sideways at 844x390, 932x430, 667x375 and a 1180x820 tablet, an iPhone Air home-screen app upright and sideways, then offline and a staged update; must pass too
 node tools/e2e.mjs --shots /tmp/shots --viewports 390x844 --only terminal   # screenshots for a look
 ```
 
@@ -38,7 +38,7 @@ Each app opens in its own workspace; opening it again focuses it. Pause animatio
 
 ## Add a widget
 
-Add a function to `BUILTIN` in `js/widgets.js` that fills the element and returns `{ update(now), every: seconds, cleanup }`, add its entry (name, size, description) to `WIDGET_META` in `js/catalog.js`, and optionally a title in `TITLES`. Sizes are columns x rows on the 4x6 home grid. Size text with container units (`cqh`, `cqw`); a widget is a size container.
+Add a function to `BUILTIN` in `js/widgets.js` that fills the element and returns `{ update(now), every: seconds, cleanup }`, add its entry (name, size, description) to `WIDGET_META` in `js/catalog.js`, and optionally a title in `TITLES`. Sizes are columns x rows on the 4x6 home grid (sideways the same sizes sit on an 8-wide grid). Size text with container units (`cqh`, `cqw`); a widget is a size container.
 
 ## Shell API (second argument of every app, widget and game)
 
@@ -52,6 +52,7 @@ Activity (`js/activity.js`, numbers in `js/monitor.js`) shows only what the brow
 ## Screens and devices
 
 - An iPhone home-screen app (`navigator.standalone`) starts one status bar short of the screen and grows to the full screen only when the root is `100vh` tall (`app.css`: the `display-mode: standalone` media query and `html.ios-app`). `100%`/`100dvh` keep it short, and nothing paints below the short height, so never force `#phone` taller than the window. iOS 27 blurs content under its status bar: `.ios-blur` adds 20 px to `--safe-t` (like Samsung's TryGalaxy). In that mode the Omarchy bar sits on the wallpaper and hides what iOS already shows (time, Wi-Fi, battery). Phones with their own home bar (`sys-home`) get a home button instead of a second pill. The e2e "iphone" step checks the short start and the grown screen (iOS 27 UA, 420x912, 68/34 safe areas, standalone).
+- Sideways (wider than tall) `main.js` puts `.land` on `<html>` (`orient`, `updateOrient`; while typing, only a width change counts, so a keyboard never flips it). Home pages stay 4x6 in the config; `flowPage` in `js/layout.js` lays each one out on the window's grid (`homeGrid`: 8 wide, 3 rows on a phone) and flows extras on to more screens, so a screen index is not a config page: use `pageMap`, `toSrc`, `toRendered` and `pageOf`. The bar shows workspace buttons (`#bar-ws`), the nav becomes a right-edge rail (`--rail`), and everything stays inside `--safe-l`/`--safe-r`/`--safe-b` (iOS hides its status bar sideways, so `.ios-blur`'s 20 px is dropped there). Apps don't ask the orientation: each `.win-body` is a CSS size container (`win`), and the side-by-side layouts are `@container win (min-aspect-ratio: 6/5) and (min-width: 480px)` at the end of `app.css`, so they also apply to a wide tile, a tablet or a desktop window. Games watch their own size (ResizeObserver). The e2e "sideways" step checks home, the bar, every app, the overlays and a rotation; the iPhone sideways run checks nothing to tap sits in the 62/62/21 safe areas.
 - The model name comes from `js/device.js`: iPhones by screen size (`IPHONE_SCREENS`; add new models there, newest first), Android by `navigator.userAgentData` or the UA. A size several iPhones share shows the size until the user picks a model in Settings > About (`store` key `deviceModel`, on the device only).
 - `tools/icon-sheet.html` (serve the repo root) shows every icon in both styles and any themes, for drawing new ones.
 

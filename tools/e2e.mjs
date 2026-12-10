@@ -1,6 +1,7 @@
 // End-to-end check: serves the app, drives headless Chromium over the DevTools protocol at phone sizes,
 // walks through every app and overlay, and fails on any page error. Screenshots are optional.
-//   node tools/e2e.mjs [--shots DIR] [--viewports 375x553,375x667,390x844,430x932] [--only name,name]
+//   node tools/e2e.mjs [--shots DIR] [--viewports 375x553,375x667,390x844,430x932,844x390,932x430,667x375,1180x820] [--only name,name]
+// A viewport wider than tall is the phone turned sideways: the same walk-through, plus the "sideways" checks.
 // Needs Node 22+ (global WebSocket) and a Chromium/Chrome binary (CHROME=/path to pick one).
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -10,7 +11,7 @@ import path from "node:path";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => (v.startsWith("--") ? [...a, [v.slice(2), all[i + 1]?.startsWith("--") ? true : all[i + 1] ?? true]] : a), []));
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const VIEWPORTS = String(args.viewports || "375x553,375x667,390x844,430x932").split(",").map((v) => v.split("x").map(Number));
+const VIEWPORTS = String(args.viewports || "375x553,375x667,390x844,430x932,844x390,932x430,667x375,1180x820").split(",").map((v) => v.split("x").map(Number));
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 const SHOTS = typeof args.shots === "string" ? path.resolve(args.shots) : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -106,11 +107,33 @@ async function session([W, H]) {
     for (let i = 1; i <= 6; i++) await S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + ((x1 - x0) * i) / 6, y: y0 + ((y1 - y0) * i) / 6 }] });
     await S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
-  return { S, js, shot, until, errors, touchSwipe, close: async () => { listeners.delete(onMsg); await send("Target.disposeBrowserContext", { browserContextId }); } };
+  return { S, js, shot, until, errors, touchSwipe, W, H, land: W > H, close: async () => { listeners.delete(onMsg); await send("Target.disposeBrowserContext", { browserContextId }); } };
 }
 
+
+// In the page: an element's rect as far as it can be seen (clipped by every scrolling or clipping box around it, but
+// not by the phone itself, so what hangs off the screen counts), and the buttons and fields that reach into the
+// given margins (the phone's camera, corners and home bar) or off the screen.
+const PAGE_HELPERS = `
+window.__seen = (el) => {
+  let r = el.getBoundingClientRect(), box = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return null;
+    if ((cs.overflowX !== "visible" || cs.overflowY !== "visible") && !["phone", "main"].includes(p.id) && p !== document.body && p !== document.documentElement) {
+      const q = p.getBoundingClientRect();
+      box = { l: Math.max(box.l, q.left), t: Math.max(box.t, q.top), r: Math.min(box.r, q.right), b: Math.min(box.b, q.bottom) };
+    }
+  }
+  const cs = getComputedStyle(el);
+  return box.r - box.l > 1 && box.b - box.t > 1 && cs.visibility !== "hidden" && cs.pointerEvents !== "none" ? box : null;
+};
+window.__intrude = (L, R, B) => [...document.querySelectorAll("button, input, textarea, select, a[href], [role=button]")].filter((el) => !el.closest("[hidden], .away, .closing")).map((el) => [el, __seen(el)])
+  .filter(([, b]) => b && (b.l < L - 0.5 || b.r > innerWidth - R + 0.5 || b.b > innerHeight - B + 0.5))
+  .map(([el, b]) => (el.id ? "#" + el.id : el.className || el.tagName) + (el.getAttribute("aria-label") ? " (" + el.getAttribute("aria-label") + ")" : "") + " @" + [b.l, b.t, b.r, b.b].map(Math.round).join(","));
+`;
 const STEPS = [
-  ["boot", async ({ js, until, shot }) => {
+  ["boot", async ({ js, until, shot, land }) => {
     ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "boots and the splash goes away");
     await js("await document.fonts.ready");
     ok(await js("return document.fonts.check('13px JBM')"), "JetBrains Mono loaded");
@@ -121,15 +144,17 @@ const STEPS = [
     ok(await js("return document.querySelectorAll('#dock .tile').length === 4 && document.querySelectorAll('#dock .folder .mini-ic').length >= 6"), "dock: Messages, two folders with their icons, Settings");
     ok(await js("return [...document.querySelectorAll('img[data-icon]')].every((i) => i.complete && i.naturalWidth > 0)"), "every app icon renders");
     ok(await js("return decodeURIComponent(document.querySelector('img[data-icon=\"omarchy-terminal\"]').src).includes('linearGradient')"), "icons are Omarchy's papercraft set by default");
-    ok(await js("const s = document.getElementById('search').getBoundingClientRect(), d = document.getElementById('dots').getBoundingClientRect(), k = document.getElementById('dock').getBoundingClientRect(); return s.bottom <= d.top + 1 && d.bottom <= k.top + 1 && s.height > 0"),
+    if (!land) ok(await js("const s = document.getElementById('search').getBoundingClientRect(), d = document.getElementById('dots').getBoundingClientRect(), k = document.getElementById('dock').getBoundingClientRect(); return s.bottom <= d.top + 1 && d.bottom <= k.top + 1 && s.height > 0"),
       "the search pill sits above the page dots, the dock below them");
+    else ok(await js("const p = document.getElementById('pages').getBoundingClientRect(), s = document.getElementById('search').getBoundingClientRect(), d = document.getElementById('dots').getBoundingClientRect(), k = document.getElementById('dock').getBoundingClientRect(); return s.top >= p.bottom - 1 && d.top >= p.bottom - 1 && s.height > 0 && k.left >= p.right - 1 && k.height > k.width"),
+      "sideways: the search pill and dots under the pages, the dock a column on the right");
     ok(await js("return document.documentElement.scrollWidth <= innerWidth"), "nothing overflows sideways");
     await sleep(1200);
     await shot("home1");
   }],
   ["pages", async ({ js, shot }) => {
     for (const i of [1, 2]) {
-      await js(`document.getElementById('pages').scrollTo({ left: ${i} * innerWidth, behavior: 'instant' })`);
+      await js(`const p = document.getElementById('pages'); p.scrollTo({ left: ${i} * p.clientWidth, behavior: 'instant' })`);
       await sleep(400);
       await shot("home" + (i + 1));
     }
@@ -376,6 +401,8 @@ const STEPS = [
     await js("omaphone.showLock()"); await sleep(400);
     await js("omaphone.tryUnlock()"); await sleep(300);
     ok(await js("return document.querySelectorAll('#lock-pin .pin-dots i').length === 4 && !document.querySelector('#lock-pin .pin-k.eq')"), "the lock screen shows four square dots and no Enter key");
+    ok(await js("return [...document.querySelectorAll('#lock-pin .pin-k, #lock-pin .pin-cancel')].every((b) => { const r = b.getBoundingClientRect(); return r.height > 30 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })"),
+      "every PIN key and Cancel is whole on screen");
     await pin("0000"); await sleep(400);
     ok(await js("return !document.getElementById('lock').hidden && document.querySelector('#lock-pin .pin-label').textContent === 'Wrong PIN'"), "a wrong PIN keeps the phone locked");
     await shot("lock-pin");
@@ -386,6 +413,148 @@ const STEPS = [
     await sleep(2500);
     await shot("screensaver");
     await js("omaphone.stopSaver()");
+  }],
+  ["sideways", async ({ js, shot, until, land, S, W, H }) => {
+    if (!land) return;
+    await js(PAGE_HELPERS);
+    await js("omaphone.closeOverlays(); for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) omaphone.shell.kill(w.id); omaphone.switchTo(-1)");
+    await sleep(400);
+    ok(await js("return document.documentElement.classList.contains('land')"), "sideways: the phone knows it's turned");
+    ok(await js("return getComputedStyle(document.querySelector('.page')).gridTemplateColumns.split(' ').length === 8"), "home pages are 8 wide");
+    ok(await js(`for (const pg of document.querySelectorAll('.page')) {
+        const r = pg.getBoundingClientRect(), items = [...pg.querySelectorAll(':scope > .home-item')].map((e) => e.getBoundingClientRect());
+        for (const a of items) {
+          if (a.left < r.left - 1 || a.right > r.right + 1 || a.top < r.top - 1 || a.bottom > r.bottom + 1 || a.height < 24 || a.width < 24) return false;
+          for (const b of items) if (a !== b && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false;
+        }
+      } return true`), "every home item fits its page, and none overlap");
+    ok(await js("return [...document.querySelectorAll('.page .home-item .app-ic, .page .home-item .site-ic')].every((i) => i.getBoundingClientRect().width >= 30)"), "home icons stay a good size");
+    ok(await js("const n = document.getElementById('nav').getBoundingClientRect(); return Math.round(n.right) === innerWidth && n.height > n.width * 3"), "the nav is a rail down the right edge");
+    ok(await js("return document.querySelectorAll('#bar-ws .ws-b').length === 5 && /\\d:\\d\\d/.test(document.querySelector('#bar-clock .bt').textContent)"), "the bar shows workspaces 1-5 and the clock");
+    ok(await js("const c = document.getElementById('bar-clock').getBoundingClientRect(); return Math.abs((c.left + c.right) / 2 - innerWidth / 2) < 3"), "the clock sits in the middle of the bar, like Waybar");
+    ok(!(await js("return __intrude(0, 0, 0)")).length, "nothing hangs off the screen");
+    await shot("land-home");
+    // workspaces from the bar
+    await js("omaphone.openApp('clock'); omaphone.openApp('notes')");
+    await sleep(350);
+    ok(await js("return omaphone.state.cur === 1 && document.querySelector('#bar-ws .ws-b.on')?.textContent === '2' && document.querySelectorAll('#bar-ws .ws-b.used').length === 2"), "the bar lights the current workspace and marks the used ones");
+    await js("document.querySelectorAll('#bar-ws .ws-b')[0].click()");
+    await sleep(250);
+    ok(await js("return omaphone.state.cur === 0 && document.querySelector('.win[data-app=clock]:not(.away)')"), "tapping a workspace number goes there");
+    await js("document.querySelectorAll('#bar-ws .ws-b')[4].click()");
+    await sleep(250);
+    ok(await js("return omaphone.state.cur === -1"), "an empty one shows the desktop (home)");
+    await js("document.querySelectorAll('#bar-ws .ws-b')[4].click()");
+    await sleep(300);
+    ok(await js("return !!document.querySelector('.overlay.drawer')"), "and tapping it again opens the apps");
+    await js("omaphone.closeOverlays(); for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) omaphone.shell.kill(w.id)");
+    await sleep(200);
+    // tiling: side by side on a wide screen
+    await js("omaphone.openApp('terminal'); omaphone.openApp('calculator', { split: true })");
+    await sleep(450);
+    const r = await js("return [...document.querySelectorAll('.win:not(.away)')].map((w) => w.getBoundingClientRect().toJSON())");
+    ok(r.length === 2 && Math.abs(r[0].top - r[1].top) < 1 && (r[0].right <= r[1].left + 1 || r[1].right <= r[0].left + 1), "two tiles sit side by side, like Hyprland on a wide screen");
+    await shot("land-tiling");
+    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) omaphone.shell.kill(w.id)");
+    await sleep(200);
+    // every app fits sideways
+    const fixed = { phone: ".dial-k, .ph-tab, .dial-call", calculator: ".key", camera: ".cam-shutter, .cam-flip, .cam-thumb", snake: ".pad-k", mines: ".mc", bricks: ".game-cv" };
+    for (const id of ["phone", "calculator", "camera", "snake", "mines", "bricks", "activity", "clock", "weather", "notes", "messages", "photos", "themes", "settings", "webapps", "ai", "about", "terminal"]) {
+      await js(`omaphone.openApp('${id}')`);
+      await sleep(id === "themes" || id === "camera" ? 700 : 400);
+      const A = `document.querySelector('.win[data-app="${id}"]:not(.away)')`;
+      ok(await js(`const b = ${A}.querySelector('.win-body'); return b.scrollWidth <= b.clientWidth + 1`), `${id} fits sideways`);
+      if (fixed[id]) ok(await js(`const w = ${A}.querySelector('.win-body').getBoundingClientRect(); return [...${A}.querySelectorAll('${fixed[id]}')].filter((e) => e.offsetParent).every((e) => { const r = e.getBoundingClientRect(); return r.left >= w.left - 1 && r.right <= w.right + 1 && r.top >= w.top - 1 && r.bottom <= w.bottom + 1 && r.height >= 14; })`),
+        `${id}: every control is whole inside the window`);
+      if (id === "phone") {
+        await js(`[...${A}.querySelectorAll('.ph-tab')].find((b) => b.textContent === 'Keypad').click()`);
+        await sleep(150);
+        ok(await js(`const n = ${A}.querySelector('.dial-num').getBoundingClientRect(), p = ${A}.querySelector('.dial-pad').getBoundingClientRect(), t = ${A}.querySelector('.ph-tabs').getBoundingClientRect(); return n.right <= p.left + 1 && t.height > t.width && ${A}.querySelector('.ph-view').scrollHeight <= ${A}.querySelector('.ph-view').clientHeight + 1`),
+          "phone: the number beside the keypad, the tabs a rail, no scrolling");
+        await shot("land-phone");
+      }
+      if (id === "calculator") {
+        ok(await js(`return getComputedStyle(${A}.querySelector('.calc-sci')).display === 'grid' && ${A}.querySelectorAll('.key.sci').length === 15`), "calculator: the scientific keys show sideways");
+        await js(`const k = (t) => [...${A}.querySelectorAll('.key')].find((b) => b.textContent === t).click(); if (${A}.querySelector('.calc-mode').textContent !== 'DEG') ${A}.querySelector('.calc-mode').click(); for (const t of ['sin', '3', '0', ')', '+', '2', 'x²', '=']) k(t)`);
+        ok(await js(`return ${A}.querySelector('.calc-res').textContent === '4.5'`), "calculator: sin(30)+2² = 4.5 in degrees");
+        ok(await js(`const t = ${A}.querySelector('.calc-tape').getBoundingClientRect(), r = ${A}.querySelector('.calc-res').getBoundingClientRect(), sc = ${A}.querySelector('.calc-screen').getBoundingClientRect(); return t.bottom <= r.top + 2 && r.bottom <= sc.bottom + 1`),
+          "calculator: the last sum and the answer don't overlap");
+        await shot("land-calculator");
+      }
+      if (id === "camera") {
+        await until(`${A}.querySelector('.cam-v')?.videoWidth > 0`, 5000);
+        ok(await js(`const s = ${A}.querySelector('.cam-stage').getBoundingClientRect(), b = ${A}.querySelector('.cam-shutter').getBoundingClientRect(); return b.left >= s.right - 1`), "camera: the shutter is on the right side");
+        await shot("land-camera");
+      }
+      if (id === "snake") {
+        ok(await js(`const s = ${A}.querySelector('.game-stage').getBoundingClientRect(), d = ${A}.querySelector('.dpad'); return d.hidden || d.getBoundingClientRect().left >= s.right - 1`), "snake: the pad sits beside the board");
+        ok(await js(`const c = ${A}.querySelector('.game-cv'); return c.width > c.height * 1.2`), "snake: the board is wide too");
+        await shot("land-snake");
+      }
+      if (id === "mines") {
+        await js(`[...${A}.querySelectorAll('.chip')].find((b) => b.textContent.startsWith('medium')).click()`);
+        await sleep(250);
+        ok(await js(`const g = ${A}.querySelector('.mines-grid'), w = ${A}.querySelector('.mines-wrap').getBoundingClientRect(), r = g.getBoundingClientRect(); return g.classList.contains('turned') && r.width > r.height && r.right <= w.right + 1 && r.bottom <= w.bottom + 1 && parseFloat(g.style.getPropertyValue('--cell')) >= 20`),
+          "mines: a tall board turns on its side and every cell fits");
+        await js(`const c = ${A}.querySelector('.mines-grid').children[60]; c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); c.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))`);
+        await sleep(200);
+        ok(await js(`return ${A}.querySelectorAll('.mc.open').length > 1`), "mines: the turned board plays");
+        await shot("land-mines");
+        await js(`[...${A}.querySelectorAll('.chip')].find((b) => b.textContent.startsWith('easy')).click()`);
+      }
+      if (id === "bricks") {
+        ok(await js(`const c = ${A}.querySelector('.game-cv'); return c.clientWidth <= c.clientHeight * 1.31 + 1 || c.clientWidth <= 301`), "bricks: the board keeps a playable shape");
+        await shot("land-bricks");
+      }
+      if (id === "activity") {
+        await sleep(1200);
+        ok(await js(`const m = ${A}.querySelector('.act-pair').getBoundingClientRect(), p = ${A}.querySelector('.act-proc-box').getBoundingClientRect(); return p.left >= m.right - 1 && Math.abs(p.top - m.top) < 30`), "activity: btop's layout, the processes beside memory and network");
+        await shot("land-activity");
+      }
+      if (["clock", "weather", "settings", "about", "terminal"].includes(id)) await shot("land-" + id);
+    }
+    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) omaphone.shell.kill(w.id); omaphone.switchTo(-1)");
+    // overlays sideways
+    for (const [name, open] of [["drawer", "omaphone.openDrawer()"], ["shade", "omaphone.openShade()"], ["menu", "omaphone.openMenu()"], ["folder", "document.querySelector('#dock .folder').click()"], ["widgets", "omaphone.widgetSheet()"]]) {
+      await js(open);
+      await sleep(350);
+      ok(!(await js("return __intrude(0, 0, 0)")).length, `${name} fits on screen sideways`);
+      await shot("land-" + name);
+      await js("omaphone.closeOverlays()");
+    }
+    await js("omaphone.openApp('terminal'); omaphone.openApp('notes', { split: true }); omaphone.openApp('clock')");
+    await sleep(300);
+    await js("omaphone.openSwitcher()");
+    await sleep(400);
+    ok(await js("const c = document.querySelector('.sw-card .sw-prev').getBoundingClientRect(); return c.width >= 200 && c.bottom <= innerHeight"), "the switcher's cards are big and whole");
+    await shot("land-switcher");
+    await js("omaphone.closeOverlays(); omaphone.showLock()");
+    await sleep(500);
+    ok(await js("const t = document.getElementById('lock-time').getBoundingClientRect(); return t.height > Math.min(innerHeight * 0.22, 150) && t.bottom <= innerHeight"), "the lock screen shows a big clock, StandBy style");
+    await shot("land-lock");
+    await js("omaphone.tryUnlock()");
+    await sleep(400);
+    // turning the phone keeps everything: the open apps, the workspace and the home page
+    await js("omaphone.switchTo(-1); const p = document.getElementById('pages'); p.scrollTo({ left: 1 * p.clientWidth, behavior: 'instant' })");
+    await sleep(300);
+    const srcPage = "const p = document.getElementById('pages'); return p.children[Math.round(p.scrollLeft / p.clientWidth)].dataset.src";
+    ok((await js(srcPage)) === "1", "home is on page 2");
+    await S("Emulation.setDeviceMetricsOverride", { width: H, height: W, deviceScaleFactor: 2, mobile: true });
+    await sleep(700);
+    ok(await js("return !document.documentElement.classList.contains('land') && getComputedStyle(document.querySelector('.page')).gridTemplateColumns.split(' ').length === 4"), "turned upright: home is 4 wide again");
+    ok((await js(srcPage)) === "1", "and still on page 2");
+    await js("omaphone.openApp('calculator')");
+    await sleep(300);
+    const spaces = await js("return omaphone.state.spaces.length");
+    ok(await js("return getComputedStyle(document.querySelector('.win[data-app=calculator]:not(.away) .calc-sci')).display === 'none'"), "upright the calculator is the plain one");
+    await S("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 2, mobile: true });
+    await sleep(700);
+    ok(await js(`return document.documentElement.classList.contains('land') && omaphone.state.spaces.length === ${spaces} && getComputedStyle(document.querySelector('.win[data-app=calculator]:not(.away) .calc-sci')).display === 'grid'`),
+      "turned back: the same apps are open, and the calculator turns scientific");
+    await js("omaphone.switchTo(-1)");
+    await sleep(300);
+    ok((await js(srcPage)) === "1", "and home is still on page 2");
+    await js("for (const s of [...omaphone.state.spaces]) for (const w of [...s.wins]) omaphone.shell.kill(w.id); omaphone.switchTo(-1)");
   }],
 ];
 
@@ -470,6 +639,63 @@ if (!ONLY || ONLY.has("iphone")) {
   await sleep(300);
   ok(await js("return omaphone.shell.device() === 'iPhone 17 Pro' && localStorage.getItem('omaphone.deviceModel') === '\"iPhone 17 Pro\"'"), "picking one names the phone (kept on the device)");
   await js("omaphone.shell.setDevice('')");
+  ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
+  await s.close();
+}
+
+// ---------- an iPhone Air turned sideways, as a home-screen app ----------
+// iOS hides its status bar sideways and keeps 62 points clear at each side (the camera and the rounded corners) and
+// 21 at the bottom (the home bar): nothing to tap may sit in those.
+if (!ONLY || ONLY.has("iphone")) {
+  console.log("\niPhone Air sideways, home-screen app (iOS 27, 912x420)");
+  const s = await session([912, 420]);
+  const { S, js, until } = s;
+  await S("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.1 Mobile/15E148 Safari/604.1" });
+  await S("Emulation.setDeviceMetricsOverride", { width: 912, height: 420, deviceScaleFactor: 3, mobile: true, screenWidth: 912, screenHeight: 420 });
+  let insets = true;
+  try { await S("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, left: 62, right: 62, bottom: 21 } }); } catch { insets = false; warn("this Chromium can't emulate safe areas; the safe-area checks are skipped"); }
+  await S("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })" });
+  await S("Page.navigate", { url: BASE });
+  ok(await until("window.omaphone && !document.querySelector('#boot')", 6000), "boots sideways as a home-screen app");
+  await js(PAGE_HELPERS);
+  await sleep(500);
+  ok(await js("return Math.round(document.getElementById('bar').getBoundingClientRect().height) === 28"), "no band for iOS's status bar (iOS hides it sideways)");
+  ok(await js(`const vis = (q) => { const e = document.querySelector(q); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0; };
+    return vis("#bar .bt") && vis("#bar .net")`), "so the Omarchy bar shows the time and Wi-Fi itself");
+  if (insets) {
+    const check = async (name) => {
+      const bad = await js("return __intrude(62, 62, 21)");
+      ok(!bad.length, `${name}: nothing to tap in the camera, corner or home-bar areas` + (bad.length ? ": " + bad.slice(0, 6).join("; ") : ""));
+    };
+    await check("home");
+    await s.shot("home");
+    for (const [name, open] of [["drawer", "omaphone.openDrawer()"], ["shade", "omaphone.openShade()"], ["menu", "omaphone.openMenu()"], ["folder", "document.querySelector('#dock .folder').click()"]]) {
+      await js(open);
+      await sleep(350);
+      await check(name);
+      await s.shot(name);
+      await js("omaphone.closeOverlays()");
+    }
+    for (const id of ["phone", "calculator", "snake", "mines", "activity", "settings", "terminal"]) {
+      await js(`omaphone.openApp('${id}')`);
+      await sleep(400);
+      await check(id);
+      await s.shot(id);
+    }
+    await js("omaphone.openSwitcher()");
+    await sleep(400);
+    await check("switcher");
+    await js("omaphone.closeOverlays(); omaphone.showLock()");
+    await sleep(500);
+    await check("lock screen");
+    await s.shot("lock");
+    await js("omaphone.shell.pinSetup()");
+    await sleep(300);
+    await check("choosing a PIN");
+    await js("omaphone.closeOverlays()");
+    await js("omaphone.tryUnlock()");
+    await sleep(400);
+  }
   ok(!s.errors.length, "no page errors" + (s.errors.length ? ":\n    " + [...new Set(s.errors)].join("\n    ") : ""));
   await s.close();
 }

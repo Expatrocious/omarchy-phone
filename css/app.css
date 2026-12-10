@@ -24,6 +24,7 @@
   --shadow-t: 0 1px 2px color-mix(in srgb, #000 85%, transparent), 0 0 4px color-mix(in srgb, #000 65%, transparent), 0 0 10px color-mix(in srgb, #000 45%, transparent);
   --ease: cubic-bezier(.2, .8, .2, 1);
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --rail: 0px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; overscroll-behavior: none; }
@@ -130,6 +131,8 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
   height: calc(var(--bar-h) + var(--safe-t)); padding: var(--safe-t) max(10px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
   color: var(--fg-bright); font-size: 12.5px; background: color-mix(in srgb, var(--bg-darker) 94%, transparent); }
 .bar-l { display: flex; align-items: center; min-width: 0; }
+#bar-ws { display: flex; align-items: center; }
+#bar-ws:empty { display: none; }
 #bar-menu { display: grid; place-items: center; flex: none; width: 30px; height: var(--bar-h); color: var(--fg-bright); }
 #bar-menu .oma svg { width: 14px; }
 #bar-menu:active { color: var(--accent); }
@@ -148,7 +151,7 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .ios-app #bar { background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-darker) 50%, transparent), color-mix(in srgb, var(--bg-darker) 18%, transparent) 70%, transparent);
   text-shadow: var(--shadow-t); }
 .ios-app #phone.in-app #bar { background: var(--bg); text-shadow: none; }
-.ios-app #bar .bt, .ios-app #bar .net, .ios-app #bar .bat { display: none; }
+html.ios-app:not(.land) #bar .bt, html.ios-app:not(.land) #bar .net, html.ios-app:not(.land) #bar .bat { display: none; }
 .ios-app #bar-clock .bd { color: var(--fg-bright); font-weight: 700; }
 .ios-app #bar-menu .oma svg { filter: drop-shadow(0 1px 2px #0009); }
 
@@ -162,9 +165,11 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 #pages { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none;
   overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 #pages::-webkit-scrollbar { display: none; }
-.page { --rg: clamp(6px, 1.5vh, 14px); --row: calc((100cqh - 18px - 5 * var(--rg)) / 6); --ic: clamp(30px, min(calc(var(--row) - 19px), 15.5cqw), 60px);
+/* 4x6 upright; sideways main.js sets --cols/--rows (8 wide, 3 rows on a phone) */
+.page { --cols: 4; --rows: 6; --rg: clamp(6px, 1.5vh, 14px); --row: calc((100cqh - 18px - (var(--rows) - 1) * var(--rg)) / var(--rows));
+  --ic: clamp(30px, min(calc(var(--row) - 19px), calc(62cqw / var(--cols))), 60px);
   position: relative; flex: 0 0 100%; min-width: 100%; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; container-type: size;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: var(--rg) 8px; padding: 12px 12px 6px; }
+  display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: var(--rg) 8px; padding: 12px 12px 6px; }
 .page-empty { grid-column: 1 / -1; grid-row: 2 / span 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   border: 1px dashed var(--panel-line); border-radius: var(--pr); background: var(--panel); text-align: center; padding: 10px; }
 
@@ -352,7 +357,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .win:not(.solo) .win-b { width: 32px; height: 30px; }
 .win:not(.solo) .win-b .ic { width: 14px; height: 14px; }
 .win.solo { border-color: transparent; border-radius: 0; }
-.win-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 12px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; user-select: none; }
+/* Each window is a size container, so an app lays itself out by its window's shape: a wide window (the phone turned
+   sideways, or a wide screen) gets the side-by-side layouts at the end of this file, wherever it is. */
+.win-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 12px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; user-select: none;
+  container: win / size; }
 .win[data-app="terminal"] .win-body, .win[data-app="notes"] .win-body { padding: 0; overflow: hidden; }
 .win[data-app="snake"] .win-body, .win[data-app="mines"] .win-body, .win[data-app="bricks"] .win-body { padding: 8px; overflow: hidden; }
 .win[data-app="calculator"] .win-body { padding: 8px; }
@@ -427,6 +435,10 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 20px; background: var
 .key.op { color: var(--accent); }
 .key.warn { color: var(--red); }
 .key.eq { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.calc-screen { position: relative; }
+.calc-mode { position: absolute; top: 6px; left: 6px; min-height: 24px; padding: 0 8px; font-size: 11px; display: none; }
+.calc-sci { display: none; }
+.key.sci { color: var(--fg); font-size: 1em; background: var(--bg-dark); }
 
 .clock-head { text-align: center; padding: 6px 0 2px; }
 .clock-big { font-size: clamp(36px, 13vw, 60px); font-weight: 700; line-height: 1.05; color: var(--fg-bright); letter-spacing: -.03em; }
@@ -822,6 +834,169 @@ span.li-ic { font-size: 11px; }
 
 /* light themes: dark text needs a light halo on photos */
 [data-mode="light"] #lock-time, [data-mode="light"] .lock-top, [data-mode="light"] .lock-hint { text-shadow: 0 0 10px color-mix(in srgb, var(--bg) 80%, transparent); }
+
+/* ================= sideways (landscape) =================
+   main.js puts .land on <html> when the window is wider than tall. The bar becomes Omarchy's desktop bar
+   (workspaces on the left, the clock in the middle), the home buttons a rail on the right edge, the dock a column
+   beside the pages (like a phone's own home screen turned), and home pages are 8 wide (main.js lays them out).
+   Phones keep their camera and rounded corners on the sides, so everything stays inside the side safe areas. */
+html.land { --rail-w: 46px; --rail: calc(var(--rail-w) + var(--safe-r)); }
+/* iOS hides its own status bar sideways: no 20 px band for it, and the Omarchy bar shows the time and status itself */
+html.ios-app.ios-blur.land { --safe-t: env(safe-area-inset-top, 0px); }
+html.land #bar { padding-left: max(4px, var(--safe-l)); padding-right: max(10px, var(--safe-r));
+  background: color-mix(in srgb, var(--bg-darker) 94%, transparent); text-shadow: none; }
+html.land #bar-clock { position: absolute; left: 50%; top: var(--safe-t); transform: translateX(-50%); }
+html.land #bar-ws { gap: 0; margin-left: 2px; }
+.ws-b { position: relative; display: grid; place-items: center; min-width: 26px; height: var(--bar-h); padding: 0 5px; color: var(--fg-dim); font-size: 12px; }
+.ws-b.used { color: var(--fg-bright); }
+.ws-b.on { color: var(--accent); font-weight: 700; }
+.ws-b.on::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: 3px; height: 2px; background: var(--accent); }
+.ws-b:active { color: var(--accent); }
+#phone.locked #bar-ws { visibility: hidden; } /* which apps are open is nobody's business on the lock screen */
+
+html.land #main { margin: 0 var(--rail) var(--safe-b) 0; }
+html.land #phone.kb #main { margin-right: var(--safe-r); margin-bottom: 0; }
+html.land #desk { left: var(--safe-l); }
+
+/* home: pages on the left, the dock a column on the right; the search pill and the dots under the pages */
+html.land #home { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "edit edit edit dock" "pages pages pages dock" "search dots . dock"; padding: 0 0 2px var(--safe-l); }
+html.land #edit-bar { grid-area: edit; }
+html.land #pages { grid-area: pages; }
+html.land #search { grid-area: search; justify-self: start; align-self: center; height: 24px; margin: 0 0 0 12px; }
+html.land #dots { grid-area: dots; align-self: center; }
+html.land #dock { grid-area: dock; flex-direction: column; justify-content: center; align-self: center; gap: 6px; max-height: 100%; margin: 6px 6px 6px 2px; padding: 6px 5px; }
+html.land #dock .tile { flex: none; }
+html.land #dock .tile > .app-ic, html.land #dock .tile > .site-ic, html.land #dock .tile > .fold-ic { width: clamp(34px, 11vh, 50px); height: clamp(34px, 11vh, 50px); }
+html.land #dock .tile.running::after { left: auto; right: -4px; bottom: auto; top: 50%; margin: -2.5px 0 0; }
+html.land .page { --rg: clamp(4px, 1.2vh, 12px); padding: 8px 10px 4px; }
+html.land .page-empty { grid-row: 1 / -1; }
+
+/* the navigation buttons: a rail down the right edge (recent apps on top, home in the middle, back at the bottom) */
+html.land #phone #nav { position: absolute; top: calc(var(--bar-h) + var(--safe-t)); right: 0; bottom: 0; width: var(--rail); height: auto;
+  grid-template-columns: 1fr; grid-template-rows: 64px minmax(0, 1fr) 64px; padding: 4px var(--safe-r) calc(var(--safe-b) + 4px) 0; }
+html.land #phone.in-app #nav { box-shadow: inset 1px 0 0 var(--soft); }
+html.land #nav button { width: 100%; height: 100%; }
+html.land #nav-recent { grid-row: 1; }
+html.land #nav-home { grid-row: 2; max-width: none; }
+html.land #nav-back { grid-row: 3; }
+html.land .pill { width: 5px; height: min(134px, 34vh); }
+
+/* windows: a slimmer title bar sideways, where height is short */
+html.land .win.solo .win-h { height: 34px; }
+html.land .win.solo .win-t { font-size: 14px; }
+html.land .win.solo .win-b { width: 36px; height: 34px; }
+
+/* overlays */
+html.land #toast { left: calc((100% - var(--rail)) / 2); bottom: calc(var(--safe-b) + 14px); }
+html.land #banner { left: auto; right: calc(var(--rail) + 8px); width: min(420px, calc(100% - var(--rail) - var(--safe-l) - 16px)); } /* top right, like mako */
+html.land .drawer-panel { height: calc(100% - var(--bar-h) - var(--safe-t) - 4px); margin: 0 var(--rail) 0 var(--safe-l); }
+html.land .drawer-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px 6px; }
+html.land .folder-panel { width: min(100%, 560px); max-height: 92%; }
+html.land .folder-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 8px; }
+html.land .overlay.folder { padding: 10px calc(var(--rail) + 10px) 10px calc(var(--safe-l) + 10px); }
+html.land .menu { padding: calc(var(--safe-t) + var(--bar-h) + 8px) var(--rail) calc(var(--safe-b) + 8px) var(--safe-l); }
+html.land .menu-panel { max-height: 100%; }
+/* quick settings drop down from the status icons, top right, like a desktop's control center */
+html.land .shade { align-items: flex-end; }
+html.land .shade { padding-top: calc(var(--safe-t) + var(--bar-h));
+  background: linear-gradient(transparent calc(var(--safe-t) + var(--bar-h)), color-mix(in srgb, var(--bg-darker) 58%, transparent) 0); } /* the bar stays bright above it */
+html.land .shade-panel { width: min(460px, calc(100% - var(--safe-l))); max-height: calc(100% - var(--safe-b)); padding: 12px calc(var(--safe-r) + 14px) 18px 14px;
+  border-radius: 0 0 0 calc(var(--pr) + 6px); }
+html.land .shade-grip { display: none; }
+html.land .sw-panel { padding: calc(var(--safe-t) + var(--bar-h)) var(--safe-r) calc(var(--safe-b) + 6px) var(--safe-l); }
+html.land .sw-strip { padding: 0 8vw; }
+html.land .sw-actions { padding-top: 6px; }
+html.land .sheet { align-items: center; }
+html.land .sheet-panel { width: min(100%, 640px); max-height: 94%; padding-bottom: calc(14px + var(--safe-b)); }
+
+/* the lock screen, StandBy style: a huge clock on the left; notifications, or the PIN pad, on the right */
+html.land #lock { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "clock side" "hint hint";
+  align-items: center; column-gap: 24px; padding: calc(var(--safe-t) + 14px) calc(var(--safe-r) + 20px) calc(var(--safe-b) + 6px) calc(var(--safe-l) + 20px); }
+html.land .lock-top { grid-area: clock; }
+html.land #lock-time { font-size: clamp(64px, 30vh, 170px); }
+html.land #lock-notifs { grid-area: side; align-self: center; width: 100%; max-height: 100%; margin: 0; overflow-y: auto; }
+html.land #lock-pin { grid-area: side; width: min(100%, 300px); justify-self: center; align-self: center; margin: 0; gap: 4px; }
+html.land .lock-hint { grid-area: hint; justify-self: center; padding-top: 4px; text-align: center; }
+html.land #lock.pinning .lock-top { transform: none; margin: 0; }
+html.land #lock:not(.pinning):has(#lock-notifs:empty) .lock-top { grid-column: 1 / -1; }
+html.land .pin { gap: 10px; }
+html.land .pin-k { height: clamp(40px, 11vh, 60px); font-size: 24px; }
+html.land .pin-cancel { min-height: 36px; padding: 4px 16px; }
+
+/* ---------- apps in a wide window: side-by-side layouts, chosen by the window's own shape ---------- */
+@container win (min-aspect-ratio: 6/5) and (min-width: 480px) { /* not a small tile, which is wide only because it's short */
+  /* Phone: the tabs become a rail on the left; the keypad sits beside the number */
+  .phone-app { flex-direction: row-reverse; }
+  .ph-tabs { grid-template-columns: 1fr; grid-auto-rows: minmax(0, 1fr); width: 84px; border-top: 0; border-left: 1px solid var(--soft); }
+  .ph-tab { justify-content: center; padding: 4px 0; }
+  .dialer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: 1fr auto auto auto 1fr; column-gap: 18px;
+    max-width: 760px; min-height: 0; }
+  .dial-num { grid-column: 1; grid-row: 2; }
+  .dial-who { grid-column: 1; grid-row: 3; }
+  .dial-actions { grid-column: 1; grid-row: 4; margin-top: 6px; }
+  .dial-note { grid-column: 1; grid-row: 5; align-self: start; margin-top: 8px; }
+  .dial-pad { grid-column: 2; grid-row: 1 / -1; height: 100%; padding: 0; gap: 6px 14px; }
+  .dial-k { max-height: 64px; }
+  .fav-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .ct-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; text-align: left; align-items: start; }
+  .ct-card > .ct-top { grid-column: 1 / -1; }
+
+  /* Camera: the shutter bar down the right side, like a phone's camera turned */
+  .cam { flex-direction: row; }
+  .cam-bar { grid-template-columns: auto; grid-template-rows: 1fr auto 1fr; justify-items: center; padding: 14px 14px; }
+  .cam-flip { grid-row: 1; align-self: start; justify-self: center; }
+  .cam-shutter { grid-row: 2; }
+  .cam-thumb { grid-row: 3; align-self: end; justify-self: center; }
+
+  /* Calculator: the display on top, the scientific keys beside the plain ones */
+  .calc { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); grid-template-rows: minmax(70px, 1fr) minmax(0, 3.4fr); max-width: 900px; gap: 6px 8px; }
+  /* the display: the angle chip and the last sum on top; what you're typing on the left, the answer on the right */
+  .calc-screen { grid-column: 1 / -1; min-height: 0; padding: 4px 10px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    grid-template-rows: auto minmax(0, 1fr); align-items: end; column-gap: 12px; }
+  .calc-mode { position: static; display: inline-flex; grid-row: 1; grid-column: 1; justify-self: start; align-self: start; min-height: 20px; padding: 0 6px; font-size: 10px; }
+  .calc-tape { grid-row: 1; grid-column: 2; align-self: start; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .calc-expr { grid-row: 2; grid-column: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-align: left; word-break: normal; }
+  .calc-res { grid-row: 2; grid-column: 2; font-size: clamp(22px, 12cqh, 40px); line-height: 1.05; white-space: nowrap; word-break: normal; }
+  .calc-sci { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 5px; min-height: 0; }
+  .calc-pad { grid-auto-rows: minmax(0, 1fr); gap: 5px; }
+  .key { min-height: 0; font-size: 1.05em; }
+
+  /* Snake: the pad beside the board */
+  .game.snake { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; }
+  .game.snake .game-hud { grid-column: 1 / -1; }
+  .game.snake .game-stage { min-height: 0; }
+  .game.snake .dpad { align-self: center; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 50px); }
+  /* Mines: levels and counters in a column on the left, the board (turned on its side) on the right */
+  .game.mines { display: grid; grid-template-columns: minmax(150px, 30%) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 6px 10px; }
+  .game.mines > .row { grid-column: 1; grid-row: 1; align-content: start; }
+  .game.mines .game-hud { grid-column: 1; grid-row: 2; flex-wrap: wrap; gap: 6px 12px; align-content: start; }
+  .game.mines .game-note { grid-column: 1; grid-row: 3; align-self: end; text-align: left; }
+  .game.mines .mines-wrap { grid-column: 2; grid-row: 1 / -1; }
+
+  /* Activity: btop's own layout: cpu across the top, mem and net on the left, the process list on the right */
+  .act { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 8px; overflow: hidden; }
+  .act > .act-box:first-child { grid-column: 1 / -1; }
+  .act-pair { grid-column: 1; grid-row: 2; grid-template-columns: 1fr; align-content: start; overflow-y: auto; }
+  .act-proc-box { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-height: 0; }
+  .act-proc-box .act-procs { flex: 1; min-height: 0; overflow-y: auto; }
+  .act-note { grid-column: 1 / -1; }
+  .act .act-graph { height: 64px; }
+  .act .act-graph.small { height: 40px; }
+
+  /* Photos: more to a row */
+  .ph-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .ph-one img { max-height: 70cqh; }
+}
+/* wide but tall enough (a tablet, a big window): the roomy apps go to two columns */
+@container win (min-width: 640px) {
+  .settings, .about, .webapps { columns: 2 320px; column-gap: 14px; }
+  .settings > *, .about > *, .webapps > * { break-inside: avoid; }
+  .ai { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: start; }
+  .ai > .tabs, .ai > .muted { grid-column: 1 / -1; }
+  .weather { max-width: 760px; margin: 0 auto; }
+}
+.bricks .game-stage.boxed .game-cv { box-shadow: 0 0 0 1px var(--line); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }

@@ -12,7 +12,7 @@ import { wx } from "./widgets.js";
 import { snake, mines, bricks } from "./games.js";
 import { activity } from "./activity.js";
 
-export const APP_VERSION = "3.2";
+export const APP_VERSION = "3.3";
 const field = (attrs) => h("input", { class: "field", autocomplete: "off", ...attrs });
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const toggle = (label, on, onchange) => h("label", { class: "switch-row" }, h("span", { text: label }),
@@ -125,31 +125,50 @@ function notes(body, shell) {
 }
 
 // ---------------- Calculator ----------------
+// Upright it's the plain keypad. A wide window (the phone turned sideways, or a wide screen) adds the scientific keys,
+// like a phone's own calculator. Degrees or radians: the chip on the display.
+const SCI = [["sin", "sin("], ["cos", "cos("], ["tan", "tan("], ["sin⁻¹", "asin("], ["cos⁻¹", "acos("], ["tan⁻¹", "atan("],
+  ["ln", "ln("], ["log", "log("], ["√", "√("], ["x²", "^2"], ["xʸ", "^"], ["x!", "!"], ["π", "π"], ["e", "e"], ["ans", "ans"]];
 function calculator(body, shell) {
   const expr = h("div", { class: "calc-expr" });
   const res = h("div", { class: "calc-res", text: "0" });
   const tape = h("div", { class: "calc-tape muted small" });
-  let s = "";
+  let s = "", ans = 0, deg = store.get("calcDeg", true);
+  const opts = () => ({ deg, ans });
+  const modeBtn = btn("", () => { deg = !deg; store.set("calcDeg", deg); drawMode(); show(); }, "chip calc-mode", { "aria-label": "Angle unit" });
+  const drawMode = () => { modeBtn.textContent = deg ? "DEG" : "RAD"; modeBtn.title = deg ? "Angles in degrees (tap for radians)" : "Angles in radians (tap for degrees)"; };
   const show = () => {
     expr.textContent = s || " ";
-    try { res.textContent = s ? String(evaluate(s)) : "0"; res.classList.remove("muted"); } catch { res.classList.add("muted"); }
+    expr.scrollLeft = expr.scrollWidth; // on one line (sideways) a long sum shows its end, where you're typing
+    try { res.textContent = s ? fmt(evaluate(s, opts())) : "0"; res.classList.remove("muted"); } catch { res.classList.add("muted"); }
   };
+  // A result too big or small for plain digits ("1e+21") goes back in as "ans", which the keypad can't mistype
+  const fmt = (v) => String(v);
   const press = (k) => {
     if (k === "C") s = "";
-    else if (k === "⌫") s = s.slice(0, -1);
+    else if (k === "⌫") s = s.replace(/(?:asin|acos|atan|sin|cos|tan|ln|log|√)\($|ans$|.$/u, "");
     else if (k === "=") {
-      try { const v = String(evaluate(s)); tape.textContent = `${s} = ${v}`; s = v; } catch { res.textContent = "error"; return; }
-    } else s += k;
+      if (!s) return;
+      try {
+        const v = evaluate(s, opts());
+        tape.textContent = `${s} = ${fmt(v)}`;
+        ans = v;
+        s = /e/.test(fmt(v)) ? "ans" : fmt(v);
+      } catch { res.textContent = "error"; return; }
+    } else s = (s + k).slice(0, 200);
     show();
   };
   const keys = ["C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ".", "⌫", "="];
-  body.append(h("div", { class: "calc" }, h("div", { class: "calc-screen" }, tape, expr, res),
-    h("div", { class: "calc-pad" }, keys.map((k) => btn(k, () => press(k), "key" + ("÷×−+".includes(k) ? " op" : "") + (k === "=" ? " eq" : "") + (k === "C" ? " warn" : ""))))));
+  const key = (label, k, cls) => btn(label, () => press(k), "key" + cls);
+  drawMode();
+  body.append(h("div", { class: "calc" }, h("div", { class: "calc-screen" }, modeBtn, tape, expr, res),
+    h("div", { class: "calc-sci", "aria-label": "Scientific keys" }, SCI.map(([label, k]) => key(label, k, " sci"))),
+    h("div", { class: "calc-pad" }, keys.map((k) => key(k, k, ("÷×−+".includes(k) ? " op" : "") + (k === "=" ? " eq" : "") + (k === "C" ? " warn" : ""))))));
   const onKey = (e) => {
-    if (!shell.visible() || e.target.closest?.("input, textarea")) return;
-    const map = { "*": "×", "/": "÷", "-": "−", Enter: "=", Backspace: "⌫", Escape: "C" };
+    if (!shell.visible() || e.target.closest?.("input, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const map = { "*": "×", "/": "÷", "-": "−", Enter: "=", "=": "=", Backspace: "⌫", Escape: "C", Delete: "C" };
     const k = map[e.key] || e.key;
-    if (keys.includes(k)) { e.preventDefault(); press(k); }
+    if (keys.includes(k) || (k.length === 1 && "^!".includes(k))) { e.preventDefault(); press(k); }
   };
   addEventListener("keydown", onKey);
   return () => removeEventListener("keydown", onKey);
@@ -763,6 +782,7 @@ function about(body, shell) {
       li("Folders", "tap one to open it, the pencil to rename it or pick its apps."),
       li("Hold", "an empty spot on home: move or remove things, add widgets, folders and pages."),
       li("⊟", "in an app's title bar: open a second app beside it (tiling, up to 3)."),
+      li("Turn it sideways", "for the desktop: workspaces 1-5 in the bar (tap to switch), apps tiled side by side, the home buttons down the right edge (swipe in for home, up or down to change workspace), a scientific calculator, btop's full layout and a StandBy lock screen."),
       li("Keys", "Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back."))),
     box("privacy", "", h("p", { class: "small", text: "Everything stays in this browser on this device: settings, notes, contacts and photos. Weather sends only the place you pick to Open-Meteo. Web apps open on their own sites. Google's apps and YouTube use icons drawn in Omarchy's style (or their own, in Settings). Other icons load from those sites, or from Google's and DuckDuckGo's icon servers when a site has none." })),
     box("credits", "", h("p", { class: "small", text: "Logo, themes, wallpapers and the papercraft and arcade app icons: Omarchy by David Heinemeier Hansson and contributors (MIT). Font: JetBrains Mono (SIL OFL 1.1). Ideas from the Omamobile community project and the people running Omarchy on real phones. Weather: Open-Meteo." })),

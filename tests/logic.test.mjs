@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { validateConfig, validateWidget, DEFAULT_CONFIG, DEFAULT_PAGES, DEFAULT_DOCK, DEFAULT_FOLDERS, aiPrompt, widgetPrompt, extractJSON, safeUrl, itemSize } from "../js/config.js";
-import { dwindle, fuzzyScore, packPage } from "../js/layout.js";
+import { dwindle, fuzzyScore, packPage, homeGrid, flowPage } from "../js/layout.js";
 import { evaluate } from "../js/calc.js";
 import { run, complete } from "../js/terminal.js";
 import { allThemes, getTheme, completePalette, resolveWallpaper, themeVars, REQUIRED_KEYS, PALETTE_KEYS } from "../js/themes.js";
@@ -180,6 +180,39 @@ test("home grid packing: first fit on a 4x6 grid, null when full", () => {
   assert.equal(Object.values(WIDGET_META).every((m) => /^\dx\d$/.test(m.size)), true);
 });
 
+test("home pages flow onto the sideways grid", () => {
+  assert.deepEqual(homeGrid(390, 844), { cols: 4, rows: 6, land: false });
+  assert.deepEqual(homeGrid(844, 390), { cols: 8, rows: 3, land: true });
+  assert.deepEqual(homeGrid(1180, 820), { cols: 8, rows: 6, land: true });
+  assert.equal(homeGrid(700, 700).land, false); // square: upright
+  const size = itemSize(validateConfig({}).config);
+  for (const [w, h] of [[844, 390], [932, 430], [667, 375], [1024, 600], [1366, 1024]]) {
+    const { cols, rows } = homeGrid(w, h);
+    for (const items of DEFAULT_PAGES) {
+      const pages = flowPage(items.map(size), cols, rows);
+      const seen = pages.flat().map((p) => p.i).sort((a, b) => a - b);
+      assert.deepEqual(seen, items.map((_, i) => i), `every item shows once at ${w}x${h}`);
+      for (const page of pages) {
+        const cells = new Set();
+        for (const p of page) {
+          assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= cols && p.y + p.h <= rows, "inside the grid");
+          for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) {
+            assert.ok(!cells.has(x + "," + y), "no overlap");
+            cells.add(x + "," + y);
+          }
+        }
+      }
+    }
+  }
+  // the stock first page fits one sideways screen exactly: two 4x2 widgets side by side and the 8 apps below
+  const first = flowPage(DEFAULT_PAGES[0].map(size), 8, 3);
+  assert.equal(first.length, 1);
+  // something taller or wider than the grid is shrunk to it, and order is kept across the extra pages
+  assert.deepEqual(flowPage([[4, 6], [1, 1]], 8, 3), [[{ i: 0, x: 0, y: 0, w: 4, h: 3 }, { i: 1, x: 4, y: 0, w: 1, h: 1 }]]);
+  assert.equal(flowPage(Array(30).fill([1, 1]), 8, 3).length, 2);
+  assert.deepEqual(flowPage([], 8, 3), [[]]);
+});
+
 test("fuzzy search matching", () => {
   assert.ok(fuzzyScore("term", "Terminal") < fuzzyScore("term", "Customize theme"));
   assert.equal(fuzzyScore("zzz", "Notes"), Infinity);
@@ -194,6 +227,32 @@ test("calculator", () => {
   assert.equal(evaluate("0.1+0.2"), 0.3);
   assert.throws(() => evaluate("2+"));
   assert.throws(() => evaluate("alert(1)"));
+});
+
+test("scientific calculator (the sideways keypad)", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  assert.equal(evaluate("2^3^2"), 512); // powers group from the right
+  assert.equal(evaluate("-2^2"), -4); // and bind tighter than a minus sign
+  assert.equal(evaluate("2^-1"), 0.5);
+  assert.equal(evaluate("3!"), 6);
+  assert.equal(evaluate("2^3!"), 64);
+  assert.equal(evaluate("√(16)+1"), 5);
+  near(evaluate("2π"), 2 * Math.PI);
+  assert.equal(evaluate("3(4)"), 12);
+  assert.equal(evaluate("(1+1)(2+2)"), 8);
+  assert.equal(evaluate("sin(30)", { deg: true }), 0.5);
+  assert.equal(evaluate("cos(90)", { deg: true }), 0);
+  assert.equal(evaluate("2sin(30)", { deg: true }), 1);
+  assert.equal(evaluate("sin(30)^2", { deg: true }), 0.25);
+  assert.equal(evaluate("sin(π/2)"), 1);
+  assert.equal(evaluate("atan(1)", { deg: true }), 45);
+  assert.equal(evaluate("ln(e)"), 1);
+  assert.equal(evaluate("log(1000)"), 3);
+  assert.equal(evaluate("ans×2", { ans: 5 }), 10);
+  assert.equal(evaluate("ans"), 0); // no answer yet
+  assert.equal(evaluate("7%3"), 1);
+  for (const bad of ["tan(90)", "(-1)!", "2.5!", "171!", "sqrt(-1)", "1/0", "foo(2)", "1..2", "sin", "2^", "()", "constructor", "__proto__"])
+    assert.throws(() => evaluate(bad, { deg: true }), bad);
 });
 
 // ---------------- terminal ----------------

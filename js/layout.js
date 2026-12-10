@@ -39,6 +39,34 @@ export function packPage(sizes, cols = COLS, rows = ROWS) {
   });
 }
 
+/**
+ * The home grid for a window: the phone's 4x6 upright; sideways (wider than tall) 8 columns and as many rows as the
+ * height allows (3 on a phone, more on a tablet or a desktop browser). Either way a page has room for its 24 cells.
+ */
+export function homeGrid(w, h) {
+  if (!(w > h)) return { cols: COLS, rows: ROWS, land: false };
+  return { cols: 8, rows: h < 560 ? 3 : h < 760 ? 4 : 6, land: true };
+}
+
+/**
+ * Lay one home page (made for the 4x6 grid) out on a grid of another shape: items taller or wider than the grid are
+ * shrunk to it, and whatever doesn't fit flows on to extra pages, in order, so nothing is ever dropped.
+ * Returns a list of pages, each a list of { i (the item's index), x, y, w, h }.
+ */
+export function flowPage(sizes, cols = COLS, rows = ROWS) {
+  let rest = sizes.map(([w, h], i) => ({ i, w: Math.max(1, Math.min(w, cols)), h: Math.max(1, Math.min(h, rows)) }));
+  const out = [];
+  while (rest.length) {
+    const pos = packPage(rest.map((r) => [r.w, r.h]), cols, rows);
+    const page = [], next = [];
+    rest.forEach((r, k) => (pos[k] ? page.push({ i: r.i, ...pos[k] }) : next.push(r)));
+    if (!page.length) break; // can't happen once sizes are clamped, but never loop forever
+    out.push(page);
+    rest = next;
+  }
+  return out.length ? out : [[]];
+}
+
 /** Small fuzzy matcher for search: all query letters in order; earlier, tighter matches score lower. */
 export function fuzzyScore(query, target) {
   const q = query.toLowerCase().replace(/\s+/g, ""), t = target.toLowerCase();

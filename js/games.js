@@ -54,11 +54,20 @@ export function snake(body, shell) {
   body.append(h("div", { class: "game snake" }, h("div", { class: "game-hud" }, h("span", {}, "score ", score), bestEl, h("span", { class: "grow" }), padBtn), stage, pad));
 
   const show = (t) => { msg.textContent = t; msg.hidden = !t; };
+  // Upright the board is 15 wide and as tall as fits; in a wide window (the phone sideways) it's 10-16 rows and as
+  // wide as fits, up to 32, so the board fills the screen either way
   function newGame() {
     const r = stage.getBoundingClientRect();
-    cell = Math.max(8, Math.floor(r.width / COLS));
-    const rows = Math.max(10, Math.min(32, Math.floor(r.height / cell) || 20));
-    s = G.snakeNew(COLS, rows, Math.random);
+    let cols = COLS, rows;
+    if (r.height && r.width > r.height * 1.15) {
+      rows = Math.max(10, Math.min(16, Math.floor(r.height / 22)));
+      cell = Math.max(8, Math.floor(r.height / rows));
+      cols = Math.max(COLS, Math.min(32, Math.floor(r.width / cell)));
+    } else {
+      cell = Math.max(8, Math.floor(r.width / COLS));
+      rows = Math.max(10, Math.min(32, Math.floor(r.height / cell) || 20));
+    }
+    s = G.snakeNew(cols, rows, Math.random);
     score.textContent = "0";
     fit();
   }
@@ -129,7 +138,13 @@ export function snake(body, shell) {
     w: turn("up"), s: turn("down"), a: turn("left"), d: turn("right"), " ": () => (state === "run" ? pause() : start()), Enter: () => start(),
   });
   const offTheme = shell.onTheme(() => { C = palette(); draw(); });
-  const ro = new ResizeObserver(() => (s ? fit() : newGame()));
+  // Turned before the first move: a fresh board in the new shape. Mid-game the board keeps its shape and scales.
+  let shape = "";
+  const ro = new ResizeObserver(() => {
+    const r = stage.getBoundingClientRect(), now = r.width > r.height * 1.15 ? "wide" : "tall";
+    if (!s || (state === "ready" && shape && now !== shape)) newGame(); else fit();
+    shape = now;
+  });
   ro.observe(stage);
   requestAnimationFrame(() => { newGame(); show("Swipe, use the arrow keys or the pad\nTap to start"); });
   raf = requestAnimationFrame(loop);
@@ -159,17 +174,24 @@ export function mines(body, shell) {
     time.textContent = "0:00";
     levelRow.replaceChildren(...Object.entries(G.MINE_LEVELS).map(([k, [ww, hhh, nn]]) =>
       btn(`${k} ${ww}×${hhh}`, () => { level = k; store.set("minesLevel", k); reset(); }, "chip" + (k === level ? " on" : ""), { title: `${nn} mines` })));
-    grid.style.gridTemplateColumns = `repeat(${w}, var(--cell))`;
     grid.replaceChildren(...b.cells.map((_, i) => h("button", { class: "mc", type: "button", "data-i": i, "aria-label": "cell" })));
     const best = bestOf("mines-" + level);
     note.textContent = `Tap opens, long-press flags, tap a number to clear around it.${best ? ` Best: ${fmtSecs(best)}` : ""}`;
     size();
     render();
   }
+  // A tall board in a wide space (medium and hard, with the phone sideways) is shown turned on its side: cells fill
+  // the grid column by column, so row r of the board is column r on screen. Neighbors stay neighbors, so the game is
+  // the same; only the view turns.
   function size() {
     const r = wrap.getBoundingClientRect();
     if (!r.width) return;
-    const cs = Math.floor(Math.min((r.width - 6) / b.w, (r.height - 6) / b.h, 44));
+    const turn = b.w !== b.h && (r.width > r.height) !== (b.w > b.h);
+    const cols = turn ? b.h : b.w, rows = turn ? b.w : b.h;
+    Object.assign(grid.style, turn ? { gridAutoFlow: "column", gridTemplateColumns: `repeat(${cols}, var(--cell))`, gridTemplateRows: `repeat(${rows}, var(--cell))` }
+      : { gridAutoFlow: "row", gridTemplateColumns: `repeat(${cols}, var(--cell))`, gridTemplateRows: "" });
+    grid.classList.toggle("turned", turn);
+    const cs = Math.floor(Math.min((r.width - 6 - (cols - 1) * 2) / cols, (r.height - 6 - (rows - 1) * 2) / rows, 44));
     grid.style.setProperty("--cell", Math.max(16, cs) + "px");
   }
   function render() {
@@ -280,11 +302,13 @@ export function bricks(body, shell) {
     }
   }
   function fit() {
-    const r = stage.getBoundingClientRect();
+    // the board inside the stage's border; in a wide window no wider than 1.3x its height (a flat board is too easy)
+    const r = { width: Math.min(stage.clientWidth, Math.max(300, stage.clientHeight * 1.3)), height: stage.clientHeight };
     if (!r.width || !r.height) return;
     const first = !W;
     const sx = W ? r.width / W : 1, sy = H ? r.height / H : 1;
     W = Math.floor(r.width); H = Math.floor(r.height);
+    stage.classList.toggle("boxed", W < stage.clientWidth - 4);
     ctx = fitCanvas(cv, W, H);
     if (first) { newGame(); g.paddle.x = g.paddle.target = W / 2; show("Drag to move, tap to launch"); }
     else {
@@ -381,7 +405,7 @@ export function bricks(body, shell) {
     else if (g.ball.stuck) { const k = geo(); g.paddle.x += (g.paddle.target - g.paddle.x) * Math.min(1, dt * 22); g.ball.x = g.paddle.x; g.ball.y = k.py - g.ball.r - 1; }
     draw();
   }
-  const aim = (e) => { const r = stage.getBoundingClientRect(); g.paddle.target = Math.max(g.paddle.w / 2, Math.min(W - g.paddle.w / 2, e.clientX - r.left)); };
+  const aim = (e) => { const r = cv.getBoundingClientRect(); g.paddle.target = Math.max(g.paddle.w / 2, Math.min(W - g.paddle.w / 2, e.clientX - r.left)); };
   let downAt = null;
   stage.addEventListener("pointerdown", (e) => { aim(e); downAt = { x: e.clientX, t: Date.now() }; });
   stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || downAt) aim(e); });

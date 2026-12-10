@@ -2,7 +2,7 @@
 // app switcher, notification shade, the Omarchy menu, search, notifications and the screensaver.
 import { DEFAULT_CONFIG, validateConfig, itemSize, slug } from "./config.js";
 import { allThemes, getTheme, themeVars, themeIconRoles, resolveWallpaper, wallpaperUrl } from "./themes.js";
-import { dwindle, fuzzyScore, packPage, MAX_WINDOWS, MAX_WORKSPACES } from "./layout.js";
+import { dwindle, fuzzyScore, packPage, homeGrid, flowPage, MAX_WINDOWS, MAX_WORKSPACES } from "./layout.js";
 import { APP_META, WIDGET_META, ASSISTANTS } from "./catalog.js";
 import { MOUNTS } from "./apps.js";
 import { BUILTIN, TITLES, TOGGLES, customWidget, wx } from "./widgets.js";
@@ -27,6 +27,11 @@ let quick = { dnd: false, torch: false, night: false, awake: false, sound: true,
 quick.torch = false;
 
 const state = { spaces: [], cur: -1, seq: 0, started: Date.now(), editing: false, locked: false, saver: false, lastInput: Date.now(), page: 0 };
+// Sideways: the window is wider than tall. The on-screen keyboard only takes height, so while typing the shape is
+// judged again only when the width changes: opening the keyboard upright never flips the phone sideways.
+const orient = { land: false, w: innerWidth, h: innerHeight };
+const isLand = () => orient.land;
+const typing = () => !!document.activeElement?.matches?.("input:not([type=checkbox]):not([type=range]):not([type=file]), textarea, [contenteditable]");
 const themeFns = new Set(), quickFns = new Set();
 let mounted = [];
 let battery = null;
@@ -242,6 +247,12 @@ function placeLogo() {
   if (logo.hidden || !page) return;
   const p = pages.getBoundingClientRect(), cs = getComputedStyle(page);
   if (!p.height) return;
+  // Sideways the stock first page fills every row, so the wordmark sits behind the middle of the pages instead
+  if (isLand()) {
+    logo.style.setProperty("--logo-y", `${p.top + p.height / 2 - $("#wall").getBoundingClientRect().top}px`);
+    logo.style.setProperty("--logo-h", `${Math.round(p.height * 0.42)}px`);
+    return;
+  }
   const rows = cs.gridTemplateRows.split(" ").map(parseFloat).filter(Number.isFinite);
   const row = rows[rows.length - 1] || 60;
   logo.style.setProperty("--logo-y", `${p.bottom - $("#wall").getBoundingClientRect().top - parseFloat(cs.paddingBottom) - row / 2}px`);
@@ -292,8 +303,24 @@ function applyQuick() {
 function renderBar() {
   const open = new Set(state.spaces.flatMap((s) => s.wins.map((w) => w.app)));
   for (const t of document.querySelectorAll("#dock .tile[data-app]")) t.classList.toggle("running", open.has(t.dataset.app));
+  renderWorkspaces();
   renderBarRight();
   tickClock();
+}
+// Sideways the bar becomes Omarchy's desktop bar (Waybar): workspaces 1-5 (more when more are open) on the left, the
+// current one in the accent color, the clock in the middle. Tap one to go there; an empty one shows home (the
+// desktop), and tapping it again from home opens the apps to start something.
+function renderWorkspaces() {
+  const el = $("#bar-ws");
+  if (!isLand()) { if (el.childElementCount) el.replaceChildren(); return; }
+  const names = (s) => s.wins.map((w) => APP_META.find((a) => a.id === w.app)?.name || w.app).join(" + ");
+  el.replaceChildren(...Array.from({ length: Math.max(5, state.spaces.length) }, (_, i) => {
+    const s = state.spaces[i];
+    return h("button", { class: "ws-b" + (i === state.cur ? " on" : "") + (s ? " used" : ""), type: "button", text: String(i + 1),
+      "aria-label": s ? `Workspace ${i + 1}: ${names(s)}` : `Workspace ${i + 1}, empty`, title: s ? names(s) : "empty",
+      "aria-current": i === state.cur ? "true" : null,
+      onclick: (e) => { e.stopPropagation(); closeOverlays(); if (s) switchTo(i); else if (state.cur === -1) openDrawer(); else switchTo(-1); } });
+  }));
 }
 function renderBarRight() {
   const items = [];
@@ -323,6 +350,12 @@ const currentPage = () => {
   const p = $("#pages");
   return p.clientWidth ? Math.round(p.scrollLeft / p.clientWidth) : state.page;
 };
+// Home pages are made for the upright 4x6 grid. Sideways (8 wide) each one is laid out again and flows on to an
+// extra page if it has to, so the screens shown can outnumber the pages in the config: pageMap says which is which.
+let pageMap = [0];
+const pagesReady = () => $("#pages").clientWidth > 0 && $("#pages").childElementCount === pageMap.length;
+const toSrc = (ri) => pageMap[Math.max(0, Math.min(ri, pageMap.length - 1))] ?? 0;
+const toRendered = (pi) => Math.max(0, pageMap.indexOf(pi));
 /** A tile for an app id, "web:<id>" or "f:<folder id>". onOpen runs before it opens (folders close themselves). */
 function itemTile(target, cls = "tile", onOpen = () => {}) {
   if (target.startsWith("f:")) {
@@ -362,41 +395,52 @@ function mountWidget(it) {
   }
   return el;
 }
-function renderHome() {
+function renderHome(keepSrc) {
   cleanupWidgets();
   const pagesEl = $("#pages");
-  const keep = currentPage();
+  const keep = keepSrc ?? toSrc(pagesReady() ? currentPage() : state.page);
   const pages = state.editing && config.pages.length < 6 ? [...config.pages, []] : config.pages;
-  pagesEl.replaceChildren(...pages.map((items, pi) => {
-    const pos = packPage(items.map(itemSize(config)));
-    const page = h("div", { class: "page", "data-page": pi });
-    items.forEach((it, ii) => {
-      const p = pos[ii];
-      if (!p) return;
-      const el = it.startsWith("a:") ? itemTile(it.slice(2)) : it.startsWith("f:") ? itemTile(it) : mountWidget(it);
-      if (!el) return;
-      el.classList.add("home-item");
-      el.style.gridColumn = `${p.x + 1} / span ${p.w}`;
-      el.style.gridRow = `${p.y + 1} / span ${p.h}`;
-      if (state.editing) {
-        el.append(h("span", { class: "ed" },
-          btn(ico("left"), (e) => { e.stopPropagation(); moveItem(pi, ii, -1); }, "ed-b", { "aria-label": "Move back" }),
-          btn(ico("close"), (e) => { e.stopPropagation(); removeItem(pi, ii); }, "ed-b ed-x", { "aria-label": "Remove" }),
-          btn(ico("right"), (e) => { e.stopPropagation(); moveItem(pi, ii, 1); }, "ed-b", { "aria-label": "Move forward" })));
-      }
-      page.append(el);
-    });
-    if (state.editing && !items.length) page.append(h("div", { class: "page-empty muted" }, "empty page", pi < config.pages.length ? btn("remove page", () => removePage(pi), "chip warn") : h("span", { class: "small", text: "add widgets here with + widget" })));
-    return page;
-  }));
-  $("#dots").replaceChildren(...pages.map((_, i) => h("button", { class: "dot", type: "button", "aria-label": `Page ${i + 1}`, onclick: () => scrollToPage(i) })));
+  const { cols, rows } = homeGrid(orient.w, orient.h);
+  gridKey = `${cols}x${rows}`;
+  const shown = [];
+  pageMap = [];
+  pages.forEach((items, pi) => {
+    for (const placed of flowPage(items.map(itemSize(config)), cols, rows)) {
+      const page = h("div", { class: "page", "data-page": shown.length, "data-src": pi, style: { "--cols": cols, "--rows": rows } });
+      fillPage(page, items, placed, pi);
+      shown.push(page);
+      pageMap.push(pi);
+    }
+  });
+  pagesEl.replaceChildren(...shown);
+  $("#dots").replaceChildren(...shown.map((_, i) => h("button", { class: "dot", type: "button", "aria-label": `Page ${i + 1}`, onclick: () => scrollToPage(i) })));
   $("#search").replaceChildren(ico("search"), h("span", { text: "Search" }));
   $("#search").title = `Search apps or ask ${ASSISTANTS[config.assistant].name}`;
   $("#dock").replaceChildren(...config.dock.map((d) => itemTile(d, "tile dock-tile")).filter(Boolean));
   renderBar();
   $("#edit-bar").hidden = !state.editing;
   home.classList.toggle("editing", state.editing);
-  requestAnimationFrame(() => { scrollToPage(Math.min(keep, pages.length - 1), false); updateDots(); placeLogo(); });
+  requestAnimationFrame(() => { scrollToPage(toRendered(Math.min(keep, pages.length - 1)), false); updateDots(); placeLogo(); });
+}
+let gridKey = "";
+function fillPage(page, items, placed, pi) {
+  for (const { i: ii, x, y, w, h: hh } of placed) {
+    const it = items[ii];
+    const el = it.startsWith("a:") ? itemTile(it.slice(2)) : it.startsWith("f:") ? itemTile(it) : mountWidget(it);
+    if (!el) continue;
+    el.classList.add("home-item");
+    el.dataset.item = it;
+    el.style.gridColumn = `${x + 1} / span ${w}`;
+    el.style.gridRow = `${y + 1} / span ${hh}`;
+    if (state.editing) {
+      el.append(h("span", { class: "ed" },
+        btn(ico("left"), (e) => { e.stopPropagation(); moveItem(pi, ii, -1); }, "ed-b", { "aria-label": "Move back" }),
+        btn(ico("close"), (e) => { e.stopPropagation(); removeItem(pi, ii); }, "ed-b ed-x", { "aria-label": "Remove" }),
+        btn(ico("right"), (e) => { e.stopPropagation(); moveItem(pi, ii, 1); }, "ed-b", { "aria-label": "Move forward" })));
+    }
+    page.append(el);
+  }
+  if (state.editing && !items.length) page.append(h("div", { class: "page-empty muted" }, "empty page", pi < config.pages.length ? btn("remove page", () => removePage(pi), "chip warn") : h("span", { class: "small", text: "add widgets here with + widget" })));
 }
 function scrollToPage(i, smooth = true) {
   const p = $("#pages");
@@ -416,6 +460,11 @@ function updateWidgets(force = false, now = new Date()) {
     if (!show && m.every < 30) continue;
     try { m.update(now); } catch (e) { console.error(e); }
   }
+}
+/** The screen an item shows on, now that a page can flow on to extra screens sideways. */
+function pageOf(item, pi) {
+  const el = [...$("#pages").children].find((pg) => Number(pg.dataset.src) === pi && pg.querySelector(`[data-item="${CSS.escape(item)}"]`));
+  return el ? Number(el.dataset.page) : toRendered(pi);
 }
 function editPages(fn) {
   const pages = config.pages.map((p) => [...p]);
@@ -443,7 +492,7 @@ function placeOnHome(item) {
   const pages = config.pages.map((p) => [...p]);
   const size = itemSize({ ...config, widgets: config.widgets })(item);
   const fits = (p) => packPage([...p, item].map((it) => (it === item ? size : itemSize(config)(it)))).every(Boolean);
-  const start = Math.min(currentPage(), pages.length - 1);
+  const start = Math.min(toSrc(currentPage()), pages.length - 1);
   let at = [start, ...pages.keys()].find((i) => pages[i] && fits(pages[i]));
   if (at === undefined) {
     if (pages.length >= 6) return toast("Your home screens are full. Remove something first.");
@@ -454,7 +503,7 @@ function placeOnHome(item) {
   setConfig({ pages });
   if (!config.pages.some((p) => p.includes(item))) return toast("Couldn't add that");
   switchTo(-1);
-  requestAnimationFrame(() => scrollToPage(at));
+  requestAnimationFrame(() => scrollToPage(pageOf(item, at)));
   toast("Added to home");
 }
 
@@ -760,6 +809,7 @@ function openMenu(level = MENU(), stack = []) {
 // ---------------- shade (quick settings + notifications) ----------------
 let notifs = store.get("notifs", []);
 function openShade() {
+  $("#banner").classList.remove("show"); // its notification is in the shade's list
   const panel = h("div", { class: "shade-panel" });
   const draw = () => {
     const now = new Date(), b = batteryInfo(), online = navigator.onLine;
@@ -843,7 +893,8 @@ function openSwitcher() {
       btn([ico("home"), " Home"], () => { closeOverlays(); switchTo(-1); }, "chip")));
   const draw = () => {
     if (!state.spaces.length) { strip.replaceChildren(h("div", { class: "muted center sw-empty", text: "No open apps. Each app you open gets its own workspace; tile two or three side by side with the split button." })); return; }
-    const cardW = Math.min(260, Math.round(innerWidth * 0.62)), scale = cardW / W;
+    // Sideways the cards are bigger (wider windows), but never taller than the screen leaves room for
+    const cardW = Math.max(120, Math.round(Math.min(isLand() ? 440 : 260, innerWidth * (isLand() ? 0.44 : 0.62), ((innerHeight - 140) * W) / Math.max(H, 1)))), scale = cardW / W;
     strip.replaceChildren(...state.spaces.map((s, i) => {
       const rects = dwindle(s.wins.length, { x: g, y: g, w: W - 2 * g, h: H - 2 * g }, Math.max(g, 4));
       const stage = h("div", { class: "sw-stage", style: { width: W + "px", height: H + "px", transform: `scale(${scale})` } }, s.wins.map((w, k) => snapshot(w, rects[k])));
@@ -1006,7 +1057,7 @@ function screensaver() {
   const lines = LOGO_TXT.split("\n"), cols = Math.max(...lines.map((l) => l.length));
   const pre = h("pre", { class: "saver-art" });
   el.replaceChildren(pre, h("div", { class: "saver-hint", text: "tap to wake" }));
-  const fit = () => { pre.style.fontSize = Math.min(22, (el.clientWidth * 0.92) / (cols * 0.6)) + "px"; };
+  const fit = () => { pre.style.fontSize = Math.min(22, (el.clientWidth * 0.92) / (cols * 0.6), (el.clientHeight * 0.62) / (lines.length * 1.2)) + "px"; };
   fit();
   const target = lines.map((l) => l.padEnd(cols));
   const glyphs = "▀▄█▌▐░▒▓■□▪▫◆◇○●";
@@ -1067,8 +1118,15 @@ function iosVersion() {
   const ua = navigator.userAgent, v = /Version\/(\d+)/.exec(ua), os = /OS (\d+)_/.exec(ua);
   return v ? Number(v[1]) : os && Number(os[1]) < 18 ? Number(os[1]) : 0; // Safari 26+ freezes "OS 18_6" in the UA
 }
+function updateOrient() {
+  const w = innerWidth, h = innerHeight;
+  if (!w || !h || (typing() && w === orient.w)) return;
+  Object.assign(orient, { land: homeGrid(w, h).land, w, h });
+  document.documentElement.classList.toggle("land", orient.land);
+}
 function fitScreen() {
   const root = document.documentElement;
+  updateOrient();
   if (iosApp) {
     root.classList.add("ios-app");
     const v = iosVersion();
@@ -1097,19 +1155,22 @@ function wire() {
   $("#nav-home").addEventListener("click", (e) => { if (e.currentTarget.dataset.longpressed) return; closeOverlays(); if (state.editing) editHome(false); switchTo(-1); });
   $("#nav-recent").addEventListener("click", () => (layer.querySelector(".switcher") ? closeOverlays() : openSwitcher()));
   onLongPress($("#nav-home"), () => { if (!layer.querySelector(".switcher")) openSwitcher(); }, 450);
+  // Upright the bar runs along the bottom: swipe up for home, sideways to change workspace. Sideways it's a rail on
+  // the right edge, so the same moves turn with it: swipe in (left) for home, up and down to change workspace.
   onSwipe($("#nav"), (d) => {
-    if (d === "up") { closeOverlays(); if (state.cur === -1 && state.spaces.length) openSwitcher(); else switchTo(-1); }
-    if (d === "left" || d === "right") {
-      const n = state.spaces.length;
-      if (!n) return;
-      const next = state.cur + (d === "left" ? 1 : -1);
-      switchTo(next < -1 ? n - 1 : next >= n ? -1 : next);
-    }
+    const land = isLand(), homeDir = land ? "left" : "up";
+    if (d === homeDir) { closeOverlays(); if (state.cur === -1 && state.spaces.length) openSwitcher(); else switchTo(-1); return; }
+    const step = land ? { up: -1, down: 1 }[d] : { left: 1, right: -1 }[d];
+    if (!step) return;
+    const n = state.spaces.length;
+    if (!n) return;
+    const next = state.cur + step;
+    switchTo(next < -1 ? n - 1 : next >= n ? -1 : next);
   });
   $("#edit-done").addEventListener("click", () => editHome(false));
   $("#edit-widget").addEventListener("click", widgetSheet);
   $("#edit-folder").addEventListener("click", newFolder);
-  $("#edit-page").addEventListener("click", () => { if (config.pages.length >= 6) return toast("Six pages is the most"); setConfig({ pages: [...config.pages, ["w:clock"]] }); requestAnimationFrame(() => scrollToPage(config.pages.length - 1)); });
+  $("#edit-page").addEventListener("click", () => { if (config.pages.length >= 6) return toast("Six pages is the most"); setConfig({ pages: [...config.pages, ["w:clock"]] }); requestAnimationFrame(() => scrollToPage(toRendered(config.pages.length - 1))); });
   const pagesEl = $("#pages");
   pagesEl.addEventListener("scroll", () => { clearTimeout(pagesEl._t); pagesEl._t = setTimeout(() => updateDots(), 60); }, { passive: true });
   onSwipe(pagesEl, (d) => { if (state.editing) return; if (d === "up") openDrawer(); if (d === "down") openShade(); }, { min: 50 });
@@ -1119,7 +1180,24 @@ function wire() {
   $("#saver").addEventListener("pointerdown", stopSaver);
   $("#torch").addEventListener("click", () => setQuick({ torch: false }));
   $("#banner").addEventListener("click", () => $("#banner").classList.remove("show"));
-  addEventListener("resize", () => { fitScreen(); layout(); scrollToPage(state.page, false); placeLogo(); });
+  // Turning the phone: lay home out again for the new shape (on the same page) and retile the windows. The apps
+  // follow by themselves: each window is a CSS size container, and the games watch their own size.
+  let rotT = 0;
+  const onResize = () => {
+    const srcPage = toSrc(state.page), wasLand = orient.land;
+    fitScreen(); // judges the shape again (updateOrient)
+    const g = homeGrid(orient.w, orient.h);
+    if (`${g.cols}x${g.rows}` !== gridKey) renderHome(srcPage);
+    else scrollToPage(state.page, false);
+    layout();
+    placeLogo();
+    if (orient.land !== wasLand) {
+      renderBar();
+      if (layer.querySelector(".switcher")) openSwitcher();
+    }
+  };
+  addEventListener("resize", () => { onResize(); clearTimeout(rotT); rotT = setTimeout(onResize, 250); }); // iOS reports the final size a beat late
+  screen.orientation?.addEventListener?.("change", () => setTimeout(onResize, 60));
   addEventListener("online", renderBarRight);
   addEventListener("offline", renderBarRight);
   for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => (state.lastInput = Date.now()), { capture: true, passive: true });
