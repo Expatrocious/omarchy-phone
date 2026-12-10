@@ -160,6 +160,21 @@ const STEPS = [
     }
     const clipped = await js(`return [...document.querySelectorAll('.widget')].filter((w) => { const c = w.querySelector(':scope > :not(.w-t):not(.ed)'); return c && c.scrollHeight > c.clientHeight + 2; }).map((w) => w.className)`);
     if (clipped.length) warn("widgets with clipped content: " + clipped.join(", "));
+    // the home button: back to the first page from another page, and from an app opened on another page
+    const onPage = "const p = document.getElementById('pages'); return Math.round(p.scrollLeft / p.clientWidth)";
+    await js("const p = document.getElementById('pages'); p.scrollTo({ left: 2 * p.clientWidth, behavior: 'instant' })");
+    await sleep(300);
+    await js("document.getElementById('nav-home').click()");
+    await sleep(900);
+    ok((await js(onPage)) === 0 && await js("return document.querySelector('.dot.on') === document.querySelector('.dot')"), "the home button slides back to the first page");
+    await js("const p = document.getElementById('pages'); p.scrollTo({ left: 1 * p.clientWidth, behavior: 'instant' })");
+    await sleep(300);
+    await js("omaphone.openApp('clock')");
+    await sleep(300);
+    await js("document.getElementById('nav-home').click()");
+    await sleep(400);
+    ok((await js(onPage)) === 0 && (await js("return omaphone.state.cur")) === -1, "from an app, it goes home to the first page");
+    await js("omaphone.state.spaces.flatMap((s) => s.wins).forEach((w) => omaphone.shell.kill(w.id))");
     await js("document.getElementById('pages').scrollTo({ left: 0, behavior: 'instant' })");
   }],
   ["menu", async ({ js, shot }) => {

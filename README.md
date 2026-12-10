@@ -32,7 +32,7 @@ After the first visit it works offline (except weather and web apps). New versio
 | **Lock & screensaver** | A lock screen with a big clock, your notifications and an optional PIN (stored as a salted hash), and Omarchy's screensaver: the logo decoding itself. |
 | **Web apps** | Gmail, Google Messages, Calendar, Drive, Photos, Maps, YouTube, Keep, Meet, Claude, ChatGPT, Grok. Google's apps and YouTube (also Docs, Sheets, Slides and Gemini when you add them) get icons drawn in the papercraft or arcade style and your theme's colors, or their own icons if you prefer; other sites show their own icon at the sharpest size they offer. Add any site. |
 
-Getting around: the **bottom bar** has back, the home bar (hold it for recent apps) and recent apps; swipe it sideways to change workspace (sideways, it's a rail on the right edge: swipe in for home, up or down to change workspace). **Swipe up** on home (or tap Search) for every app; anything that isn't an app becomes a question for your AI. Keyboard: Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back.
+Getting around: the **bottom bar** has back, the home bar (back to the first home page from anywhere; hold it for recent apps) and recent apps; swipe it sideways to change workspace (sideways, it's a rail on the right edge: swipe in for home, up or down to change workspace). **Swipe up** on home (or tap Search) for every app; anything that isn't an app becomes a question for your AI. Keyboard: Ctrl+Space search, Alt+Space menu, Alt+1-9 workspaces, Esc back.
 
 ### Google services and texting
 

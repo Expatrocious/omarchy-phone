@@ -622,6 +622,15 @@ function closeWin(wid, quiet = false) {
   if (!quiet) switchTo(state.cur);
 }
 function closeSpace(i) { for (const w of [...(state.spaces[i]?.wins || [])]) closeWin(w.id, true); switchTo(state.cur); }
+/** The home button (and the swipe home): from anywhere, back to the first home page, like a phone's home button. */
+function goHome() {
+  const onHome = state.cur === -1 && !layer.children.length && !state.editing;
+  closeOverlays();
+  if (state.editing) editHome(false);
+  switchTo(-1);
+  // already on home: a visible slide back to page 1; from an app the home screen is hidden, so jump
+  requestAnimationFrame(() => scrollToPage(0, onHome)); // after editHome's own scroll, which runs in the same frame
+}
 function switchTo(i) {
   if (i >= state.spaces.length) return;
   state.cur = i;
@@ -1152,14 +1161,14 @@ function wire() {
   onSwipe(bar, (d) => d === "down" && openShade(), { min: 24 });
   $("#search").addEventListener("click", () => openDrawer());
   $("#nav-back").addEventListener("click", back);
-  $("#nav-home").addEventListener("click", (e) => { if (e.currentTarget.dataset.longpressed) return; closeOverlays(); if (state.editing) editHome(false); switchTo(-1); });
+  $("#nav-home").addEventListener("click", (e) => { if (e.currentTarget.dataset.longpressed) return; goHome(); });
   $("#nav-recent").addEventListener("click", () => (layer.querySelector(".switcher") ? closeOverlays() : openSwitcher()));
   onLongPress($("#nav-home"), () => { if (!layer.querySelector(".switcher")) openSwitcher(); }, 450);
   // Upright the bar runs along the bottom: swipe up for home, sideways to change workspace. Sideways it's a rail on
   // the right edge, so the same moves turn with it: swipe in (left) for home, up and down to change workspace.
   onSwipe($("#nav"), (d) => {
     const land = isLand(), homeDir = land ? "left" : "up";
-    if (d === homeDir) { closeOverlays(); if (state.cur === -1 && state.spaces.length) openSwitcher(); else switchTo(-1); return; }
+    if (d === homeDir) { if (state.cur === -1 && state.spaces.length && !layer.children.length) { closeOverlays(); openSwitcher(); } else goHome(); return; }
     const step = land ? { up: -1, down: 1 }[d] : { left: 1, right: -1 }[d];
     if (!step) return;
     const n = state.spaces.length;

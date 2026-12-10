@@ -12,7 +12,7 @@ import { wx } from "./widgets.js";
 import { snake, mines, bricks } from "./games.js";
 import { activity } from "./activity.js";
 
-export const APP_VERSION = "3.3";
+export const APP_VERSION = "3.3.1";
 const field = (attrs) => h("input", { class: "field", autocomplete: "off", ...attrs });
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const toggle = (label, on, onchange) => h("label", { class: "switch-row" }, h("span", { text: label }),
@@ -778,7 +778,7 @@ function about(body, shell) {
       li("Omarchy icon", "(top left): the menu, like Super + Alt + Space."),
       li("Pull down", "on the status bar (or tap the time or the icons): quick settings and notifications."),
       li("Search", "(or swipe up on home): every app, or ask your AI."),
-      li("Bottom bar", "‹ back, the bar in the middle goes home (hold it for recent apps), ▯▯ recent apps. Swipe it sideways to change workspace."),
+      li("Bottom bar", "‹ back, the bar in the middle goes home to the first page from anywhere (hold it for recent apps), ▯▯ recent apps. Swipe it sideways to change workspace."),
       li("Folders", "tap one to open it, the pencil to rename it or pick its apps."),
       li("Hold", "an empty spot on home: move or remove things, add widgets, folders and pages."),
       li("⊟", "in an app's title bar: open a second app beside it (tiling, up to 3)."),
